@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Send, X } from 'lucide-react';
+import { buildAirQualityContext, extractApiErrorMessage } from '../utils/airContext';
 import type { AdvisorMessage, AirQualityPayload, HouseholdProfile } from '../types';
 
 interface AdvisorWidgetProps {
@@ -101,12 +102,7 @@ export function AdvisorWidget({ airQuality, profile }: AdvisorWidgetProps) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           question: trimmed,
-          airQuality: {
-            city: airQuality.city,
-            current: airQuality.current,
-            assessment: airQuality.assessment,
-            ventilationWindow: airQuality.ventilationWindow,
-          },
+          airQuality: buildAirQualityContext(airQuality),
           profile,
         }),
       });
@@ -119,8 +115,8 @@ export function AdvisorWidget({ airQuality, profile }: AdvisorWidgetProps) {
             m.id === assistantId
               ? {
                   ...m,
-                  content: errData.error || 'Unable to answer right now.',
-                  blocked: Boolean(errData.blocked),
+                  content: extractApiErrorMessage(errData, 'Unable to answer right now.'),
+                  blocked: Boolean((errData as { blocked?: unknown })?.blocked),
                 }
               : m
           )

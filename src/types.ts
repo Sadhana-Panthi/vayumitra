@@ -77,6 +77,11 @@ export interface AirQualityPayload {
   ventilationWindow: VentilationWindow;
 }
 
+export type AirQualityContext = Pick<
+  AirQualityPayload,
+  'city' | 'current' | 'assessment' | 'ventilationWindow'
+>;
+
 export type CommuteMode =
   | 'Metro / Public Transit'
   | 'Two-Wheeler'

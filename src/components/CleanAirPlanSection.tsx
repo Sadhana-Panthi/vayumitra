@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { ArrowRight, Check, Plus, Sparkles } from 'lucide-react';
+import { buildAirQualityContext, extractApiErrorMessage } from '../utils/airContext';
 import type {
   AirQualityPayload,
   CleanAirRecommendation,
@@ -101,18 +102,13 @@ export function CleanAirPlanSection({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          airQuality: {
-            city: airQuality.city,
-            current: airQuality.current,
-            assessment: airQuality.assessment,
-            ventilationWindow: airQuality.ventilationWindow,
-          },
+          airQuality: buildAirQualityContext(airQuality),
           profile,
         }),
       });
       const data = await res.json();
       if (!res.ok) {
-        throw new Error(data.error || 'Could not create plan.');
+        throw new Error(extractApiErrorMessage(data, 'Could not create plan.'));
       }
       setPlanSummary(data.summary || null);
       setRecommendations(data.recommendations || []);
@@ -299,6 +295,7 @@ export function CleanAirPlanSection({
                   <button
                     key={cat}
                     type="button"
+                    aria-pressed={activeCategory === cat}
                     onClick={() => setActiveCategory(cat)}
                     className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                       activeCategory === cat

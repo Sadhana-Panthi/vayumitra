@@ -91,9 +91,9 @@ Run TypeScript type-checking:
 npm run lint
 ```
 
-Run pure logic and security unit tests (`naqi`, `security`, `cache`, `navigation`, `authError`, `pledgeHelpers`, and `firestore.rules` syntax checks):
+Run pure logic, server helper, and security unit tests:
 ```bash
-npx tsx --test src/utils/*.test.ts firestore.rules.test.ts
+npm test
 ```
 
 Lint Firestore security rules:
@@ -106,7 +106,11 @@ npx eslint firestore.rules
 ## Project Structure
 
 ```text
-├── server.ts                  # Express server, Open-Meteo proxy/cache, & Gemini API routes
+├── server.ts                  # Express + Vite server bootstrap
+├── server/
+│   ├── apiRouter.ts           # API route handlers (/health, /geocode, /air-quality, /plan, /advisor/stream)
+│   ├── airQualityService.ts   # Open-Meteo proxy, CPCB NAQI telemetry & TTL caching
+│   └── geminiService.ts       # Structured Clean-Air Plan & streaming Advisor AI service
 ├── firestore.rules            # Cloud Firestore RBAC & field-validation security rules
 ├── firebase-blueprint.json    # Firestore data model schema
 ├── index.html                 # HTML entry & metadata
@@ -118,9 +122,12 @@ npx eslint firestore.rules
     │   ├── Header.tsx             # Navigation bar & Google Sign-In trigger
     │   ├── HeroSection.tsx        # Overview hero, live NAQI summary & quick routes
     │   ├── AwarenessQuote.tsx     # Editorial awareness highlight
-    │   ├── AirQualityMonitor.tsx  # NAQI telemetry, GRAP advisories & 24h PM2.5 chart
+    │   ├── AirQualityMonitor.tsx  # City search/presets, NAQI telemetry & GRAP advisories
+    │   ├── Pm25TrendChart.tsx     # Keyboard- and pointer-interactive 24h PM2.5 SVG chart
     │   ├── CleanAirPlanSection.tsx# Household profile form & 6-step Gemini action plan
-    │   ├── CollectiveSection.tsx  # Family routines & neighborhood pledges
+    │   ├── CollectiveSection.tsx  # Layout container for routines & neighborhood pledges
+    │   ├── FamilyRoutinesCard.tsx # Daily family habit checklist & streak tracker
+    │   ├── NeighborhoodPledgesCard.tsx # Filterable community pledges & creation form
     │   ├── AdvisorWidget.tsx      # Floating bottom-right streaming AI advisor drawer
     │   ├── ErrorBoundary.tsx      # React error boundary fallback
     │   └── ResilientImage.tsx     # Graceful image component with fallback
@@ -129,6 +136,8 @@ npx eslint firestore.rules
         ├── security.ts            # Input sanitization & prompt-injection guardrails
         ├── cache.ts               # Bounded TTL cache & sliding-window rate limiter
         ├── cities.ts              # Indian city presets & alias resolver
+        ├── airContext.ts          # Client air-quality payload & error helpers
+        ├── seedData.ts            # Deterministic starter routines & neighborhood pledges
         ├── firestoreService.ts    # Firestore CRUD & atomic pledge transactions
         ├── pledgeHelpers.ts       # Starter/live pledge merge helpers
         ├── navigation.ts          # Hash-based page routing
