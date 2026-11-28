@@ -4,6 +4,7 @@ import {
   doc,
   getDoc,
   increment,
+  limit,
   onSnapshot,
   orderBy,
   query,
@@ -12,73 +13,133 @@ import {
   updateDoc,
   where,
   writeBatch,
+  type DocumentData,
 } from 'firebase/firestore';
+import type { User } from 'firebase/auth';
 import { auth, db, handleFirestoreError, OperationType } from '../firebase';
+import {
+  COMMUTE_MODE_OPTIONS,
+  COOKING_FUEL_OPTIONS,
+  DEFAULT_HOUSEHOLD_PROFILE,
+  HOME_AIR_SETUP_OPTIONS,
+  clampHouseholdSize,
+  isOneOf,
+  PLEDGE_CATEGORY_OPTIONS,
+  RECOMMENDATION_CATEGORIES,
+  SENSITIVE_MEMBER_OPTIONS,
+} from '../constants';
 import type {
   CleanAirRecommendation,
   CommunityPledgeItem,
   FamilyRoutineItem,
   HouseholdProfile,
-  PledgeCategory,
+  NewPledgeInput,
+  SensitiveMember,
 } from '../types';
+import { getTodayIsoDate } from './dates';
+import { currentStreak, routineFromRecommendation, toggleRoutineCompletion } from './routines';
 
-import {
-  DEFAULT_COMMUNITY_PLEDGES,
-  DEFAULT_LOCAL_ROUTINES,
-  getTodayIsoDate,
-} from './seedData';
-
-export { DEFAULT_COMMUNITY_PLEDGES, DEFAULT_LOCAL_ROUTINES, getTodayIsoDate };
-
-const ALLOWED_SENSITIVE = new Set([
-  'Infants & Toddlers',
-  'Elderly (60+)',
-  'Asthma / Respiratory',
-  'Pregnant Member',
-  'None',
-]);
+const SIGN_IN_REQUIRED = 'Verified Google Sign-In is required for this action.';
+/** Most-supported pledges loaded into the live feed (bounds reads per snapshot). */
+const PLEDGE_FEED_LIMIT = 50;
 
 function makeSafeId(prefix: string): string {
-  const rand = Math.random().toString(36).slice(2, 10);
-  return `${prefix}_${Date.now()}_${rand}`.replace(/[^a-zA-Z0-9_\-]/g, '');
+  const rand = crypto.getRandomValues(new Uint32Array(2)).join('').slice(0, 10);
+  return `${prefix}_${Date.now()}_${rand}`.replace(/[^a-zA-Z0-9_-]/g, '');
+}
+
+/** Returns the signed-in user only when their Google email is verified (required by rules). */
+function getVerifiedUser(): User | null {
+  const user = auth.currentUser;
+  return user && user.emailVerified ? user : null;
+}
+
+function requireVerifiedUser(): User {
+  const user = getVerifiedUser();
+  if (!user) throw new Error(SIGN_IN_REQUIRED);
+  return user;
+}
+
+function residentName(user: User): string {
+  return (user.displayName || 'Resident').trim().slice(0, 60) || 'Resident';
+}
+
+function buildPledgeDoc(
+  pledgeId: string,
+  creator: User,
+  input: NewPledgeInput
+): Record<string, unknown> {
+  return {
+    id: pledgeId,
+    creatorId: creator.uid,
+    creatorName: residentName(creator),
+    city: input.city.trim().slice(0, 60),
+    neighborhood: input.neighborhood.trim().slice(0, 80),
+    category: input.category,
+    title: input.title.trim().slice(0, 100),
+    description: input.description.trim().slice(0, 400),
+    supportersCount: 1,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+}
+
+function buildSupporterDoc(pledgeId: string, user: User): Record<string, unknown> {
+  return {
+    uid: user.uid,
+    pledgeId,
+    displayName: residentName(user),
+    joinedAt: serverTimestamp(),
+  };
+}
+
+/** Coerces a stored profile document into a valid `HouseholdProfile`, defaulting bad fields. */
+export function profileFromDoc(data: DocumentData): HouseholdProfile {
+  const sensitive = Array.isArray(data.sensitiveMembers)
+    ? data.sensitiveMembers.filter((m: unknown): m is SensitiveMember =>
+        isOneOf(SENSITIVE_MEMBER_OPTIONS, m)
+      )
+    : [];
+  return {
+    city: String(data.city || DEFAULT_HOUSEHOLD_PROFILE.city),
+    householdSize: Number(data.householdSize || DEFAULT_HOUSEHOLD_PROFILE.householdSize),
+    sensitiveMembers: sensitive.length ? sensitive : ['None'],
+    commuteMode: isOneOf(COMMUTE_MODE_OPTIONS, data.commuteMode)
+      ? data.commuteMode
+      : DEFAULT_HOUSEHOLD_PROFILE.commuteMode,
+    homeAirSetup: isOneOf(HOME_AIR_SETUP_OPTIONS, data.homeAirSetup)
+      ? data.homeAirSetup
+      : DEFAULT_HOUSEHOLD_PROFILE.homeAirSetup,
+    cookingFuel: isOneOf(COOKING_FUEL_OPTIONS, data.cookingFuel)
+      ? data.cookingFuel
+      : DEFAULT_HOUSEHOLD_PROFILE.cookingFuel,
+  };
 }
 
 export async function loadUserProfile(uid: string): Promise<HouseholdProfile | null> {
-  const path = `users/${uid}`;
   try {
     const snap = await getDoc(doc(db, 'users', uid));
-    if (!snap.exists()) return null;
-    const data = snap.data();
-    return {
-      city: String(data.city || 'Delhi'),
-      householdSize: Number(data.householdSize || 4),
-      sensitiveMembers: Array.isArray(data.sensitiveMembers) ? data.sensitiveMembers : ['None'],
-      commuteMode: data.commuteMode || 'Metro / Public Transit',
-      homeAirSetup: data.homeAirSetup || 'HEPA Air Purifier',
-      cookingFuel: data.cookingFuel || 'PNG Piped Gas',
-    };
+    return snap.exists() ? profileFromDoc(snap.data()) : null;
   } catch (error) {
-    handleFirestoreError(error, OperationType.GET, path);
+    handleFirestoreError(error, OperationType.GET, `users/${uid}`);
   }
 }
 
 export async function saveUserProfile(profile: HouseholdProfile): Promise<void> {
-  const user = auth.currentUser;
-  if (!user || !user.emailVerified) return;
+  const user = getVerifiedUser();
+  if (!user) return;
 
   const path = `users/${user.uid}`;
   const safeSensitive = profile.sensitiveMembers
-    .filter((item) => ALLOWED_SENSITIVE.has(item))
-    .slice(0, 6);
-  if (safeSensitive.length === 0) safeSensitive.push('None');
+    .filter((item) => isOneOf(SENSITIVE_MEMBER_OPTIONS, item))
+    .slice(0, SENSITIVE_MEMBER_OPTIONS.length);
 
-  const payload = {
-    uid: user.uid,
+  // Fields the owner may change after creation (must match firestore.rules affectedKeys).
+  const editable = {
     displayName: (user.displayName || 'VayuMitra Member').slice(0, 80),
-    email: (user.email || '').slice(0, 120),
-    city: profile.city.trim().slice(0, 80) || 'Delhi',
-    householdSize: Math.min(20, Math.max(1, Math.round(profile.householdSize))),
-    sensitiveMembers: safeSensitive,
+    city: profile.city.trim().slice(0, 80) || DEFAULT_HOUSEHOLD_PROFILE.city,
+    householdSize: clampHouseholdSize(profile.householdSize),
+    sensitiveMembers: safeSensitive.length ? safeSensitive : ['None'],
     commuteMode: profile.commuteMode,
     homeAirSetup: profile.homeAirSetup,
     cookingFuel: profile.cookingFuel,
@@ -89,22 +150,35 @@ export async function saveUserProfile(profile: HouseholdProfile): Promise<void> 
     const ref = doc(db, 'users', user.uid);
     const existing = await getDoc(ref);
     if (existing.exists()) {
-      await updateDoc(ref, {
-        displayName: payload.displayName,
-        city: payload.city,
-        householdSize: payload.householdSize,
-        sensitiveMembers: payload.sensitiveMembers,
-        commuteMode: payload.commuteMode,
-        homeAirSetup: payload.homeAirSetup,
-        cookingFuel: payload.cookingFuel,
-        updatedAt: serverTimestamp(),
-      });
+      await updateDoc(ref, editable);
     } else {
-      await setDoc(ref, payload);
+      await setDoc(ref, { uid: user.uid, email: (user.email || '').slice(0, 120), ...editable });
     }
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
   }
+}
+
+function routineFromDoc(id: string, data: DocumentData, today: string): FamilyRoutineItem {
+  return {
+    id: String(data.id || id),
+    ownerId: String(data.ownerId),
+    title: String(data.title),
+    category: isOneOf(RECOMMENDATION_CATEGORIES, data.category)
+      ? data.category
+      : RECOMMENDATION_CATEGORIES[0],
+    pm25ReductionPercent: Number(data.pm25ReductionPercent || 0),
+    weeklyCo2eAvoidedKg: Number(data.weeklyCo2eAvoidedKg || 0),
+    rationale: String(data.rationale || ''),
+    // A completion only counts for the calendar day it was recorded.
+    completedToday: data.lastCompletedDate === today && Boolean(data.completedToday),
+    lastCompletedDate: String(data.lastCompletedDate || ''),
+    // A streak broken by a missed day reads as 0 until the routine is done again.
+    streak: currentStreak(
+      { streak: Number(data.streak || 0), lastCompletedDate: String(data.lastCompletedDate || '') },
+      today
+    ),
+  };
 }
 
 export function subscribeFamilyRoutines(
@@ -122,208 +196,148 @@ export function subscribeFamilyRoutines(
     q,
     (snapshot) => {
       const today = getTodayIsoDate();
-      const items: FamilyRoutineItem[] = snapshot.docs.map((d) => {
-        const data = d.data();
-        const completedToday = data.lastCompletedDate === today ? Boolean(data.completedToday) : false;
-        return {
-          id: String(data.id || d.id),
-          ownerId: String(data.ownerId),
-          title: String(data.title),
-          category: data.category,
-          pm25ReductionPercent: Number(data.pm25ReductionPercent || 0),
-          weeklyCo2eAvoidedKg: Number(data.weeklyCo2eAvoidedKg || 0),
-          rationale: String(data.rationale || ''),
-          completedToday,
-          lastCompletedDate: String(data.lastCompletedDate || ''),
-          streak: Number(data.streak || 0),
-        };
-      });
-      onData(items);
+      onData(snapshot.docs.map((d) => routineFromDoc(d.id, d.data(), today)));
     },
-    (error) => {
-      handleFirestoreError(error, OperationType.LIST, path);
-    }
+    (error) => handleFirestoreError(error, OperationType.LIST, path)
   );
 }
 
 export async function adoptRoutineToFirestore(
   rec: CleanAirRecommendation
-): Promise<FamilyRoutineItem | null> {
-  const user = auth.currentUser;
-  if (!user || !user.emailVerified) return null;
+): Promise<FamilyRoutineItem> {
+  const user = requireVerifiedUser();
 
   const routineId = makeSafeId('rt');
-  const path = `users/${user.uid}/routines/${routineId}`;
-  const docData = {
-    id: routineId,
-    ownerId: user.uid,
-    title: rec.title.trim().slice(0, 120),
-    category: rec.category,
-    pm25ReductionPercent: Math.min(100, Math.max(0, Number(rec.pm25ReductionPercent))),
-    weeklyCo2eAvoidedKg: Math.min(500, Math.max(0, Number(rec.weeklyCo2eAvoidedKg))),
-    rationale: rec.rationale.trim().slice(0, 500),
-    completedToday: false,
-    lastCompletedDate: '',
-    streak: 0,
-    createdAt: serverTimestamp(),
-    updatedAt: serverTimestamp(),
-  };
+  const routine = routineFromRecommendation(rec, routineId, user.uid);
 
   try {
-    await setDoc(doc(db, 'users', user.uid, 'routines', routineId), docData);
-    return {
-      id: routineId,
-      ownerId: user.uid,
-      title: docData.title,
-      category: docData.category,
-      pm25ReductionPercent: docData.pm25ReductionPercent,
-      weeklyCo2eAvoidedKg: docData.weeklyCo2eAvoidedKg,
-      rationale: docData.rationale,
-      completedToday: false,
-      lastCompletedDate: '',
-      streak: 0,
-    };
+    await setDoc(doc(db, 'users', user.uid, 'routines', routineId), {
+      ...routine,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return routine;
   } catch (error) {
-    handleFirestoreError(error, OperationType.CREATE, path);
+    handleFirestoreError(error, OperationType.CREATE, `users/${user.uid}/routines/${routineId}`);
   }
 }
 
 export async function toggleRoutineInFirestore(routine: FamilyRoutineItem): Promise<void> {
-  const user = auth.currentUser;
-  if (!user || !user.emailVerified) return;
-
-  const path = `users/${user.uid}/routines/${routine.id}`;
-  const today = getTodayIsoDate();
-  const nextCompleted = !routine.completedToday;
-  const nextStreak = nextCompleted
-    ? Math.min(3650, routine.streak + 1)
-    : Math.max(0, routine.streak - 1);
+  const user = requireVerifiedUser();
 
   try {
     await updateDoc(doc(db, 'users', user.uid, 'routines', routine.id), {
-      completedToday: nextCompleted,
-      lastCompletedDate: nextCompleted ? today : '',
-      streak: nextStreak,
+      ...toggleRoutineCompletion(routine, getTodayIsoDate()),
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, path);
+    handleFirestoreError(error, OperationType.UPDATE, `users/${user.uid}/routines/${routine.id}`);
   }
 }
 
 export async function deleteRoutineInFirestore(routineId: string): Promise<void> {
-  const user = auth.currentUser;
-  if (!user || !user.emailVerified) return;
+  const user = requireVerifiedUser();
 
-  const path = `users/${user.uid}/routines/${routineId}`;
   try {
     await deleteDoc(doc(db, 'users', user.uid, 'routines', routineId));
   } catch (error) {
-    handleFirestoreError(error, OperationType.DELETE, path);
+    handleFirestoreError(error, OperationType.DELETE, `users/${user.uid}/routines/${routineId}`);
   }
 }
 
+function pledgeFromDoc(id: string, data: DocumentData, joined: boolean): CommunityPledgeItem {
+  return {
+    id: String(data.id || id),
+    creatorId: String(data.creatorId),
+    creatorName: String(data.creatorName || 'Neighbor'),
+    city: String(data.city || DEFAULT_HOUSEHOLD_PROFILE.city),
+    neighborhood: String(data.neighborhood || ''),
+    category: isOneOf(PLEDGE_CATEGORY_OPTIONS, data.category)
+      ? data.category
+      : PLEDGE_CATEGORY_OPTIONS[0],
+    title: String(data.title),
+    description: String(data.description),
+    supportersCount: Number(data.supportersCount || 1),
+    joinedByCurrentUser: joined,
+  };
+}
+
+/**
+ * Streams the most-supported pledges with the current user's joined state.
+ * Joined state is cached per pledge and re-read only for pledges that were
+ * added or modified in a snapshot, instead of every pledge on every update.
+ */
 export function subscribeCommunityPledges(
   uid: string,
   onData: (items: CommunityPledgeItem[]) => void
 ): () => void {
   const path = 'pledges';
-  const q = query(collection(db, 'pledges'), where('supportersCount', '>=', 1));
+  const q = query(
+    collection(db, 'pledges'),
+    where('supportersCount', '>=', 1),
+    orderBy('supportersCount', 'desc'),
+    limit(PLEDGE_FEED_LIMIT)
+  );
+  const joinedByPledge = new Map<string, boolean>();
+
+  async function hasJoined(pledgeId: string): Promise<boolean> {
+    const supporter = await getDoc(doc(db, 'pledges', pledgeId, 'supporters', uid)).catch(
+      () => null
+    );
+    return Boolean(supporter?.exists());
+  }
 
   return onSnapshot(
     q,
     async (snapshot) => {
       try {
-        const items = await Promise.all(
-          snapshot.docs.map(async (d) => {
-            const data = d.data();
-            let joined = false;
-            try {
-              const supSnap = await getDoc(doc(db, 'pledges', d.id, 'supporters', uid));
-              joined = supSnap.exists();
-            } catch {
-              joined = false;
+        await Promise.all(
+          snapshot.docChanges().map(async (change) => {
+            if (change.type === 'removed') {
+              joinedByPledge.delete(change.doc.id);
+            } else {
+              joinedByPledge.set(change.doc.id, await hasJoined(change.doc.id));
             }
-            return {
-              id: String(data.id || d.id),
-              creatorId: String(data.creatorId),
-              creatorName: String(data.creatorName || 'Neighbor'),
-              city: String(data.city || 'Delhi'),
-              neighborhood: String(data.neighborhood || ''),
-              category: data.category as PledgeCategory,
-              title: String(data.title),
-              description: String(data.description),
-              supportersCount: Number(data.supportersCount || 1),
-              joinedByCurrentUser: joined,
-            };
           })
         );
-        items.sort((a, b) => b.supportersCount - a.supportersCount);
-        onData(items);
+        onData(
+          snapshot.docs.map((d) => pledgeFromDoc(d.id, d.data(), joinedByPledge.get(d.id) ?? false))
+        );
       } catch (error) {
         handleFirestoreError(error, OperationType.GET, path);
       }
     },
-    (error) => {
-      handleFirestoreError(error, OperationType.LIST, path);
-    }
+    (error) => handleFirestoreError(error, OperationType.LIST, path)
   );
 }
 
-export async function createCommunityPledge(input: {
-  city: string;
-  neighborhood: string;
-  category: PledgeCategory;
-  title: string;
-  description: string;
-}): Promise<void> {
-  const user = auth.currentUser;
-  if (!user || !user.emailVerified) {
-    throw new Error('Verified Google Sign-In is required to publish a neighborhood pledge.');
-  }
-
+export async function createCommunityPledge(input: NewPledgeInput): Promise<void> {
+  const user = requireVerifiedUser();
   const pledgeId = makeSafeId('plg');
-  const path = `pledges/${pledgeId}`;
-  const creatorName = (user.displayName || 'Resident').trim().slice(0, 60) || 'Resident';
 
   const batch = writeBatch(db);
-  batch.set(doc(db, 'pledges', pledgeId), {
-    id: pledgeId,
-    creatorId: user.uid,
-    creatorName,
-    city: input.city.trim().slice(0, 60),
-    neighborhood: input.neighborhood.trim().slice(0, 80),
-    category: input.category,
-    title: input.title.trim().slice(0, 100),
-    description: input.description.trim().slice(0, 400),
-    supportersCount: 1,
-    createdAt: serverTimestamp(),
-    updatedAt: serverTimestamp(),
-  });
-  batch.set(doc(db, 'pledges', pledgeId, 'supporters', user.uid), {
-    uid: user.uid,
-    pledgeId,
-    displayName: creatorName,
-    joinedAt: serverTimestamp(),
-  });
+  batch.set(doc(db, 'pledges', pledgeId), buildPledgeDoc(pledgeId, user, input));
+  batch.set(
+    doc(db, 'pledges', pledgeId, 'supporters', user.uid),
+    buildSupporterDoc(pledgeId, user)
+  );
 
   try {
     await batch.commit();
   } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, path);
+    handleFirestoreError(error, OperationType.WRITE, `pledges/${pledgeId}`);
   }
 }
 
+/**
+ * Joins or leaves a pledge atomically: the supporter record and the
+ * `supportersCount` counter always change in the same batch (enforced by rules).
+ * Starter pledges that are not yet in Firestore are materialized on first join.
+ */
 export async function toggleJoinCommunityPledge(pledge: CommunityPledgeItem): Promise<void> {
-  const user = auth.currentUser;
-  if (!user || !user.emailVerified) {
-    throw new Error('Verified Google Sign-In is required to join or leave a neighborhood pledge.');
-  }
-
-  const path = `pledges/${pledge.id}`;
+  const user = requireVerifiedUser();
   const pledgeRef = doc(db, 'pledges', pledge.id);
   const supporterRef = doc(db, 'pledges', pledge.id, 'supporters', user.uid);
-  const displayName = (user.displayName || 'Resident').trim().slice(0, 60) || 'Resident';
 
   try {
     const [pledgeSnap, supporterSnap] = await Promise.all([
@@ -334,55 +348,25 @@ export async function toggleJoinCommunityPledge(pledge: CommunityPledgeItem): Pr
     const batch = writeBatch(db);
 
     if (!pledgeSnap.exists()) {
-      // Materialize starter pledge atomically in Firestore with the first verified resident
-      batch.set(pledgeRef, {
-        id: pledge.id,
-        creatorId: user.uid,
-        creatorName: displayName,
-        city: pledge.city.trim().slice(0, 60),
-        neighborhood: pledge.neighborhood.trim().slice(0, 80),
-        category: pledge.category,
-        title: pledge.title.trim().slice(0, 100),
-        description: pledge.description.trim().slice(0, 400),
-        supportersCount: 1,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-      batch.set(supporterRef, {
-        uid: user.uid,
-        pledgeId: pledge.id,
-        displayName,
-        joinedAt: serverTimestamp(),
-      });
-      await batch.commit();
-      return;
-    }
-
-    const currentSupporters = Number(pledgeSnap.data()?.supportersCount || 1);
-    const alreadyJoined = supporterSnap ? supporterSnap.exists() : pledge.joinedByCurrentUser;
-
-    if (alreadyJoined) {
-      if (currentSupporters <= 1) return;
-      batch.delete(supporterRef);
-      batch.update(pledgeRef, {
-        supportersCount: increment(-1),
-        updatedAt: serverTimestamp(),
-      });
+      batch.set(pledgeRef, buildPledgeDoc(pledge.id, user, pledge));
+      batch.set(supporterRef, buildSupporterDoc(pledge.id, user));
     } else {
-      batch.set(supporterRef, {
-        uid: user.uid,
-        pledgeId: pledge.id,
-        displayName,
-        joinedAt: serverTimestamp(),
-      });
-      batch.update(pledgeRef, {
-        supportersCount: increment(1),
-        updatedAt: serverTimestamp(),
-      });
+      const currentSupporters = Number(pledgeSnap.data()?.supportersCount || 1);
+      const alreadyJoined = supporterSnap ? supporterSnap.exists() : pledge.joinedByCurrentUser;
+
+      if (alreadyJoined) {
+        // The last supporter cannot leave: a pledge always keeps at least one member.
+        if (currentSupporters <= 1) return;
+        batch.delete(supporterRef);
+        batch.update(pledgeRef, { supportersCount: increment(-1), updatedAt: serverTimestamp() });
+      } else {
+        batch.set(supporterRef, buildSupporterDoc(pledge.id, user));
+        batch.update(pledgeRef, { supportersCount: increment(1), updatedAt: serverTimestamp() });
+      }
     }
 
     await batch.commit();
   } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, path);
+    handleFirestoreError(error, OperationType.WRITE, `pledges/${pledge.id}`);
   }
 }

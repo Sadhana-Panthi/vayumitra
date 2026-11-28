@@ -1,3 +1,4 @@
+import { CPCB_PM25_SAFE_LIMIT } from '../constants.ts';
 import type {
   GRAPStage,
   HourlyAirPoint,
@@ -15,7 +16,9 @@ interface Breakpoint {
   iHi: number;
 }
 
-// Official CPCB (Central Pollution Control Board, India) National Air Quality Index Breakpoints
+// Official CPCB (Central Pollution Control Board, India) National Air Quality Index breakpoints.
+// Note: CPCB reports NAQI on 24-hour (PM, NO2) and 8-hour (O3) averages. VayuMitra applies the
+// same breakpoints to the latest hourly readings, so the value is an indicative, real-time NAQI.
 const PM25_BREAKPOINTS: Breakpoint[] = [
   { bLo: 0, bHi: 30, iLo: 0, iHi: 50 },
   { bLo: 30, bHi: 60, iLo: 51, iHi: 100 },
@@ -224,7 +227,7 @@ export function computeCleanestVentilationWindow(hourly: HourlyAirPoint[]): Vent
   let actionTier: VentilationWindow['actionTier'];
   let guidance: string;
 
-  if (roundedAvg <= 60) {
+  if (roundedAvg <= CPCB_PM25_SAFE_LIMIT) {
     actionTier = 'Open Cross-Ventilate';
     guidance = `Open opposite windows for 25–30 minutes between ${startLabel} and ${endLabel} to flush indoor CO₂ and cooking VOCs while outdoor PM2.5 is at its daytime trough.`;
   } else if (roundedAvg <= 130) {

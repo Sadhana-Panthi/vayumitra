@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildAirQualityContext, extractApiErrorMessage } from './airContext';
+import { buildAirQualityContext } from './airContext';
+import { extractApiErrorMessage } from './api';
 import type { AirQualityPayload } from '../types';
 
 test('buildAirQualityContext strips hourly array and preserves telemetry summary', () => {
@@ -55,7 +56,10 @@ test('buildAirQualityContext strips hourly array and preserves telemetry summary
 });
 
 test('extractApiErrorMessage handles valid payloads and fallbacks', () => {
-  assert.equal(extractApiErrorMessage({ error: 'Rate limit reached.' }, 'Fallback'), 'Rate limit reached.');
+  assert.equal(
+    extractApiErrorMessage({ error: 'Rate limit reached.' }, 'Fallback'),
+    'Rate limit reached.'
+  );
   assert.equal(extractApiErrorMessage({ error: '   ' }, 'Fallback'), 'Fallback');
   assert.equal(extractApiErrorMessage(null, 'Fallback'), 'Fallback');
 });

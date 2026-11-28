@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { BoundedTtlCache, SlidingWindowRateLimiter } from './cache';
+import { BoundedTtlCache, SlidingWindowRateLimiter } from './cache.ts';
 
 test('BoundedTtlCache expires entries after TTL and evicts oldest beyond maxEntries', () => {
   const cache = new BoundedTtlCache<string>(2, 1000);

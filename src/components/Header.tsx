@@ -102,10 +102,8 @@ export function Header({
               type="button"
               aria-current={active ? 'page' : undefined}
               onClick={() => onNavigate(item.id)}
-              className={`px-2.5 py-2.5 text-xs font-medium whitespace-nowrap shrink-0 border-b-2 transition-colors ${
-                active
-                  ? 'border-teal-700 text-teal-800'
-                  : 'border-transparent text-slate-600'
+              className={`px-2.5 py-2.5 text-xs font-medium whitespace-nowrap shrink-0 border-b-2 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-teal-700 ${
+                active ? 'border-teal-700 text-teal-800' : 'border-transparent text-slate-600'
               }`}
             >
               {item.label}

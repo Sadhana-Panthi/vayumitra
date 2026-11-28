@@ -1,5 +1,5 @@
 import type { User } from 'firebase/auth';
-import type { CommunityPledgeItem, FamilyRoutineItem, PledgeCategory } from '../types';
+import type { CommunityPledgeItem, FamilyRoutineItem, NewPledgeInput } from '../types';
 import { FamilyRoutinesCard } from './FamilyRoutinesCard';
 import { NeighborhoodPledgesCard } from './NeighborhoodPledgesCard';
 
@@ -12,13 +12,7 @@ interface CollectiveSectionProps {
   onSignIn: () => void;
   onToggleRoutine: (routine: FamilyRoutineItem) => void;
   onDeleteRoutine: (id: string) => void;
-  onCreatePledge: (input: {
-    city: string;
-    neighborhood: string;
-    category: PledgeCategory;
-    title: string;
-    description: string;
-  }) => Promise<void>;
+  onCreatePledge: (input: NewPledgeInput) => Promise<void>;
   onToggleJoinPledge: (pledge: CommunityPledgeItem) => Promise<void>;
 }
 

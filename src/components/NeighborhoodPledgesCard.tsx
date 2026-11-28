@@ -2,30 +2,23 @@ import { useState, type FormEvent } from 'react';
 import { Plus, Users } from 'lucide-react';
 import type { User } from 'firebase/auth';
 import { ResilientImage } from './ResilientImage';
-import type { CommunityPledgeItem, PledgeCategory } from '../types';
+import { PLEDGE_CATEGORY_OPTIONS } from '../constants';
+import type { CommunityPledgeItem, NewPledgeInput, PledgeCategory } from '../types';
+import { validatePledgeDraft } from '../utils/pledgeHelpers';
 
 interface NeighborhoodPledgesCardProps {
   user: User | null;
   currentCityName: string;
   pledges: CommunityPledgeItem[];
   onSignIn: () => void;
-  onCreatePledge: (input: {
-    city: string;
-    neighborhood: string;
-    category: PledgeCategory;
-    title: string;
-    description: string;
-  }) => Promise<void>;
+  onCreatePledge: (input: NewPledgeInput) => Promise<void>;
   onToggleJoinPledge: (pledge: CommunityPledgeItem) => Promise<void>;
 }
 
-const PLEDGE_CATEGORIES: ReadonlyArray<'All' | PledgeCategory> = [
-  'All',
-  'Carpool Pod',
-  'Zero Leaf Burning',
-  'RWA Dust Control',
-  'Clean Commute',
-];
+type PledgeFilter = 'All' | PledgeCategory;
+
+const PLEDGE_FILTERS: readonly PledgeFilter[] = ['All', ...PLEDGE_CATEGORY_OPTIONS];
+const PLEDGE_ERROR_ID = 'pledge-form-error';
 
 export function NeighborhoodPledgesCard({
   user,
@@ -35,7 +28,7 @@ export function NeighborhoodPledgesCard({
   onCreatePledge,
   onToggleJoinPledge,
 }: NeighborhoodPledgesCardProps) {
-  const [pledgeFilter, setPledgeFilter] = useState<'All' | PledgeCategory>('All');
+  const [pledgeFilter, setPledgeFilter] = useState<PledgeFilter>('All');
   const [cityOnly, setCityOnly] = useState(false);
   const [showCreateForm, setShowCreateForm] = useState(false);
   const [pledgeTitle, setPledgeTitle] = useState('');
@@ -62,17 +55,9 @@ export function NeighborhoodPledgesCard({
     const title = pledgeTitle.trim();
     const neighborhood = pledgeNeighborhood.trim();
     const description = pledgeDesc.trim();
-
-    if (title.length < 4) {
-      setPledgeError('Title must be at least 4 characters.');
-      return;
-    }
-    if (neighborhood.length < 2) {
-      setPledgeError('Enter your locality or RWA.');
-      return;
-    }
-    if (description.length < 10) {
-      setPledgeError('Add at least 10 characters describing how neighbors join.');
+    const validationError = validatePledgeDraft({ title, neighborhood, description });
+    if (validationError) {
+      setPledgeError(validationError);
       return;
     }
 
@@ -114,10 +99,13 @@ export function NeighborhoodPledgesCard({
   }
 
   return (
-    <div className="lg:col-span-7 bg-white border border-slate-200 rounded-xl p-6 space-y-5">
+    <section
+      aria-labelledby="pledges-heading"
+      className="lg:col-span-7 bg-white border border-slate-200 rounded-xl p-6 space-y-5"
+    >
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="space-y-0.5">
-          <h2 className="font-display text-lg font-semibold text-slate-900">
+          <h2 id="pledges-heading" className="font-display text-lg font-semibold text-slate-900">
             Neighborhood Pledges
           </h2>
           <p className="text-xs text-slate-500">
@@ -134,6 +122,8 @@ export function NeighborhoodPledgesCard({
               setShowCreateForm((v) => !v);
             }
           }}
+          aria-expanded={user ? showCreateForm : undefined}
+          aria-controls={showCreateForm ? 'pledge-create-form' : undefined}
           className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-teal-700 hover:bg-teal-800 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-700"
         >
           <Plus className="w-3.5 h-3.5" aria-hidden="true" />
@@ -159,6 +149,9 @@ export function NeighborhoodPledgesCard({
 
       {showCreateForm && (
         <form
+          id="pledge-create-form"
+          aria-label="Start a neighborhood pledge"
+          noValidate
           onSubmit={handleSubmitPledge}
           className="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-3"
         >
@@ -171,6 +164,8 @@ export function NeighborhoodPledgesCard({
                 id="pledge-title"
                 type="text"
                 maxLength={100}
+                required
+                aria-describedby={pledgeError ? PLEDGE_ERROR_ID : undefined}
                 value={pledgeTitle}
                 onChange={(e) => setPledgeTitle(e.target.value)}
                 placeholder="e.g. Sector 56 Zero Leaf-Burning"
@@ -188,6 +183,8 @@ export function NeighborhoodPledgesCard({
                 id="pledge-neighborhood"
                 type="text"
                 maxLength={80}
+                required
+                aria-describedby={pledgeError ? PLEDGE_ERROR_ID : undefined}
                 value={pledgeNeighborhood}
                 onChange={(e) => setPledgeNeighborhood(e.target.value)}
                 placeholder="e.g. Indiranagar 2nd Stage"
@@ -198,7 +195,10 @@ export function NeighborhoodPledgesCard({
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div className="space-y-1">
-              <label htmlFor="pledge-category" className="block text-xs font-semibold text-slate-700">
+              <label
+                htmlFor="pledge-category"
+                className="block text-xs font-semibold text-slate-700"
+              >
                 Category
               </label>
               <select
@@ -207,7 +207,7 @@ export function NeighborhoodPledgesCard({
                 onChange={(e) => setPledgeCategory(e.target.value as PledgeCategory)}
                 className="w-full h-9 px-3 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-700"
               >
-                {PLEDGE_CATEGORIES.filter((c) => c !== 'All').map((c) => (
+                {PLEDGE_CATEGORY_OPTIONS.map((c) => (
                   <option key={c} value={c}>
                     {c}
                   </option>
@@ -222,6 +222,8 @@ export function NeighborhoodPledgesCard({
                 id="pledge-desc"
                 type="text"
                 maxLength={400}
+                required
+                aria-describedby={pledgeError ? PLEDGE_ERROR_ID : undefined}
                 value={pledgeDesc}
                 onChange={(e) => setPledgeDesc(e.target.value)}
                 placeholder="How neighbors participate..."
@@ -234,14 +236,15 @@ export function NeighborhoodPledgesCard({
             <button
               type="button"
               onClick={() => setShowCreateForm(false)}
-              className="px-3 py-1.5 text-xs font-medium text-slate-600 hover:text-slate-900 cursor-pointer"
+              className="px-3 py-1.5 text-xs font-medium text-slate-600 hover:text-slate-900 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-700 rounded-lg"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={submitting}
-              className="px-4 py-1.5 text-xs font-medium text-white bg-teal-700 hover:bg-teal-800 disabled:opacity-60 rounded-lg cursor-pointer"
+              aria-busy={submitting}
+              className="px-4 py-1.5 text-xs font-medium text-white bg-teal-700 hover:bg-teal-800 disabled:opacity-60 rounded-lg cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-700 focus-visible:ring-offset-2"
             >
               {submitting ? 'Publishing...' : 'Publish'}
             </button>
@@ -250,20 +253,24 @@ export function NeighborhoodPledgesCard({
       )}
 
       {pledgeError && (
-        <p role="alert" className="text-xs text-red-700 font-medium">
+        <p id={PLEDGE_ERROR_ID} role="alert" className="text-xs text-red-700 font-medium">
           {pledgeError}
         </p>
       )}
 
       <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-        <div className="flex flex-wrap items-center gap-1 bg-slate-100 p-1 rounded-lg">
-          {PLEDGE_CATEGORIES.map((cat) => (
+        <div
+          role="group"
+          aria-label="Filter pledges by category"
+          className="flex flex-wrap items-center gap-1 bg-slate-100 p-1 rounded-lg"
+        >
+          {PLEDGE_FILTERS.map((cat) => (
             <button
               key={cat}
               type="button"
               onClick={() => setPledgeFilter(cat)}
               aria-pressed={pledgeFilter === cat}
-              className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-700 ${
                 pledgeFilter === cat
                   ? 'bg-white text-slate-900 shadow-xs'
                   : 'text-slate-600 hover:text-slate-900'
@@ -278,7 +285,7 @@ export function NeighborhoodPledgesCard({
           type="button"
           onClick={() => setCityOnly((v) => !v)}
           aria-pressed={cityOnly}
-          className={`px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+          className={`px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-700 ${
             cityOnly
               ? 'bg-teal-50 text-teal-900 border-teal-600'
               : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
@@ -320,17 +327,19 @@ export function NeighborhoodPledgesCard({
                 <div className="inline-flex items-center gap-1.5 text-xs font-mono-tabular text-slate-700">
                   <Users className="w-3.5 h-3.5 text-slate-400" aria-hidden="true" />
                   <span>{pledge.supportersCount}</span>
+                  <span className="sr-only">supporters</span>
                 </div>
                 <button
                   type="button"
                   disabled={joiningId === pledge.id}
+                  aria-busy={joiningId === pledge.id}
                   onClick={() => handleJoinClick(pledge)}
                   aria-label={
                     pledge.joinedByCurrentUser
                       ? `Leave pledge "${pledge.title}"`
                       : `Join pledge "${pledge.title}"`
                   }
-                  className={`px-3.5 py-1.5 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  className={`px-3.5 py-1.5 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-700 ${
                     pledge.joinedByCurrentUser
                       ? 'bg-teal-50 text-teal-900 border-teal-600 hover:bg-teal-100'
                       : 'bg-white text-slate-900 border-slate-300 hover:bg-slate-50'
@@ -339,14 +348,14 @@ export function NeighborhoodPledgesCard({
                   {joiningId === pledge.id
                     ? 'Updating...'
                     : pledge.joinedByCurrentUser
-                    ? 'Joined'
-                    : 'Join'}
+                      ? 'Joined'
+                      : 'Join'}
                 </button>
               </div>
             </article>
           ))}
         </div>
       )}
-    </div>
+    </section>
   );
 }

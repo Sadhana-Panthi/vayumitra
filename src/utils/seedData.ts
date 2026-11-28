@@ -1,17 +1,11 @@
+import { getLocalIsoDate, getTodayIsoDate } from './dates';
+import { LOCAL_OWNER_ID } from './routines';
 import type { CommunityPledgeItem, FamilyRoutineItem } from '../types';
-
-export function getTodayIsoDate(): string {
-  const now = new Date();
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, '0');
-  const d = String(now.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
-}
 
 export const DEFAULT_LOCAL_ROUTINES: FamilyRoutineItem[] = [
   {
     id: 'rt_seed_1',
-    ownerId: 'local_preview',
+    ownerId: LOCAL_OWNER_ID,
     title: 'Cross-ventilate strictly during midday PM2.5 trough',
     category: 'Indoor Air Quality Hack',
     pm25ReductionPercent: 28,
@@ -24,7 +18,7 @@ export const DEFAULT_LOCAL_ROUTINES: FamilyRoutineItem[] = [
   },
   {
     id: 'rt_seed_2',
-    ownerId: 'local_preview',
+    ownerId: LOCAL_OWNER_ID,
     title: 'Switch evening neighborhood errands to walking or e-rickshaw',
     category: 'Low-Emission Routine',
     pm25ReductionPercent: 18,
@@ -32,7 +26,7 @@ export const DEFAULT_LOCAL_ROUTINES: FamilyRoutineItem[] = [
     rationale:
       'Eliminating cold-start short car/two-wheeler trips under 3 km cuts tailpipe NOx and local PM2.5 spikes.',
     completedToday: false,
-    lastCompletedDate: '',
+    lastCompletedDate: getLocalIsoDate(-1),
     streak: 2,
   },
 ];

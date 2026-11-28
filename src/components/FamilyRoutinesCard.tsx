@@ -1,6 +1,7 @@
 import { CheckCircle2, Circle, Flame, Trash2 } from 'lucide-react';
 import type { User } from 'firebase/auth';
 import type { FamilyRoutineItem } from '../types';
+import { summarizeRoutines } from '../utils/routines';
 
 interface FamilyRoutinesCardProps {
   user: User | null;
@@ -19,15 +20,20 @@ export function FamilyRoutinesCard({
   onToggleRoutine,
   onDeleteRoutine,
 }: FamilyRoutinesCardProps) {
-  const completedCount = routines.filter((r) => r.completedToday).length;
-  const maxStreak = routines.reduce((max, r) => Math.max(max, r.streak), 0);
-  const totalWeeklyCo2e =
-    Math.round(routines.reduce((acc, r) => acc + r.weeklyCo2eAvoidedKg, 0) * 10) / 10;
+  const { completedCount, maxStreak, totalWeeklyCo2e } = summarizeRoutines(routines);
 
   return (
-    <div className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-6 space-y-5">
+    <section
+      aria-labelledby="family-routines-heading"
+      className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-6 space-y-5"
+    >
       <div className="space-y-0.5">
-        <h2 className="font-display text-lg font-semibold text-slate-900">Family Routines</h2>
+        <h2
+          id="family-routines-heading"
+          className="font-display text-lg font-semibold text-slate-900"
+        >
+          Family Routines
+        </h2>
         <p className="text-xs text-slate-500">
           {user ? 'Synced with your Google account' : 'Preview mode — sign in to save streaks'}
         </p>
@@ -42,7 +48,9 @@ export function FamilyRoutinesCard({
         </div>
         <div>
           <span className="block text-xs text-slate-500">Best Streak</span>
-          <span className="font-mono-tabular text-lg font-bold text-teal-800">{maxStreak}d</span>
+          <span className="font-mono-tabular text-lg font-bold text-teal-800">
+            {maxStreak}d<span className="sr-only"> (days)</span>
+          </span>
         </div>
         <div>
           <span className="block text-xs text-slate-500">CO₂e Saved</span>
@@ -80,18 +88,14 @@ export function FamilyRoutinesCard({
               <button
                 type="button"
                 onClick={() => onToggleRoutine(routine)}
-                aria-label={
-                  routine.completedToday
-                    ? `Mark "${routine.title}" incomplete`
-                    : `Mark "${routine.title}" complete`
-                }
+                aria-label={`"${routine.title}" done today`}
                 aria-pressed={routine.completedToday}
                 className="mt-0.5 text-teal-700 hover:text-teal-800 shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-700 rounded-full"
               >
                 {routine.completedToday ? (
                   <CheckCircle2 className="w-5 h-5" aria-hidden="true" />
                 ) : (
-                  <Circle className="w-5 h-5 text-slate-400" aria-hidden="true" />
+                  <Circle className="w-5 h-5 text-slate-500" aria-hidden="true" />
                 )}
               </button>
 
@@ -108,7 +112,7 @@ export function FamilyRoutinesCard({
                   <span aria-hidden="true">·</span>
                   <span className="inline-flex items-center gap-1 font-mono-tabular text-teal-800 font-medium">
                     <Flame className="w-3 h-3" aria-hidden="true" />
-                    {routine.streak}d
+                    {routine.streak}d<span className="sr-only"> streak</span>
                   </span>
                 </div>
               </div>
@@ -117,7 +121,7 @@ export function FamilyRoutinesCard({
                 type="button"
                 onClick={() => onDeleteRoutine(routine.id)}
                 aria-label={`Remove "${routine.title}"`}
-                className="p-1.5 text-slate-400 hover:text-red-700 rounded-md transition-colors shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-700"
+                className="p-1.5 text-slate-500 hover:text-red-700 rounded-md transition-colors shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-700"
               >
                 <Trash2 className="w-4 h-4" aria-hidden="true" />
               </button>
@@ -125,6 +129,6 @@ export function FamilyRoutinesCard({
           ))}
         </ul>
       )}
-    </div>
+    </section>
   );
 }

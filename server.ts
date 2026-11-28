@@ -1,40 +1,36 @@
 import 'dotenv/config';
 import express from 'express';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { createServer as createViteServer } from 'vite';
-import { createApiRouter } from './server/apiRouter.ts';
+import { createApp } from './server/app.ts';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
+// AI Studio / Cloud Run route traffic to port 3000.
 const PORT = 3000;
+// `npm start` passes --production so the flag works on every OS (no NODE_ENV=... prefix needed).
+const isProduction = process.env.NODE_ENV === 'production' || process.argv.includes('--production');
 
-async function startServer() {
-  const app = express();
-  app.disable('x-powered-by');
-  app.use(express.json({ limit: '64kb' }));
+async function startServer(): Promise<void> {
+  const app = createApp({ production: isProduction });
 
-  app.use((_req, res, next) => {
-    res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
-    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
-    next();
-  });
-
-  app.use('/api', createApiRouter());
-
-  if (process.env.NODE_ENV !== 'production') {
+  if (isProduction) {
+    const distDir = path.resolve(import.meta.dirname, 'dist');
+    // Vite emits content-hashed filenames under /assets, so they can be cached forever.
+    app.use(
+      '/assets',
+      express.static(path.join(distDir, 'assets'), { immutable: true, maxAge: '1y' })
+    );
+    app.use(express.static(distDir, { maxAge: '1h' }));
+    app.get('*', (_req, res) => {
+      res.setHeader('Cache-Control', 'no-cache');
+      res.sendFile(path.join(distDir, 'index.html'));
+    });
+  } else {
+    // Imported lazily so production never loads the Vite toolchain.
+    const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: 'spa',
     });
     app.use(vite.middlewares);
-  } else {
-    const distDir = path.resolve(__dirname, 'dist');
-    app.use(express.static(distDir));
-    app.get('*', (_req, res) => {
-      res.sendFile(path.join(distDir, 'index.html'));
-    });
   }
 
   app.listen(PORT, '0.0.0.0', () => {

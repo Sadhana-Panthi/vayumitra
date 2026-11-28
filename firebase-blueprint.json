@@ -42,12 +42,23 @@
         "commuteMode": {
           "type": "string",
           "description": "Primary daily commute mode.",
-          "enum": ["Metro / Public Transit", "Two-Wheeler", "Private Car", "Walk / Cycle", "Work From Home"]
+          "enum": [
+            "Metro / Public Transit",
+            "Two-Wheeler",
+            "Private Car",
+            "Walk / Cycle",
+            "Work From Home"
+          ]
         },
         "homeAirSetup": {
           "type": "string",
           "description": "Home filtration and ventilation setup.",
-          "enum": ["Natural Cross-Ventilation", "HEPA Air Purifier", "Exhaust + Window Mesh", "AC Recirculation Only"]
+          "enum": [
+            "Natural Cross-Ventilation",
+            "HEPA Air Purifier",
+            "Exhaust + Window Mesh",
+            "AC Recirculation Only"
+          ]
         },
         "cookingFuel": {
           "type": "string",
@@ -60,7 +71,18 @@
           "description": "Server timestamp of the last update."
         }
       },
-      "required": ["uid", "displayName", "email", "city", "householdSize", "sensitiveMembers", "commuteMode", "homeAirSetup", "cookingFuel", "updatedAt"]
+      "required": [
+        "uid",
+        "displayName",
+        "email",
+        "city",
+        "householdSize",
+        "sensitiveMembers",
+        "commuteMode",
+        "homeAirSetup",
+        "cookingFuel",
+        "updatedAt"
+      ]
     },
     "FamilyRoutine": {
       "title": "FamilyRoutine",
@@ -130,7 +152,20 @@
           "description": "Server timestamp of last update."
         }
       },
-      "required": ["id", "ownerId", "title", "category", "pm25ReductionPercent", "weeklyCo2eAvoidedKg", "rationale", "completedToday", "lastCompletedDate", "streak", "createdAt", "updatedAt"]
+      "required": [
+        "id",
+        "ownerId",
+        "title",
+        "category",
+        "pm25ReductionPercent",
+        "weeklyCo2eAvoidedKg",
+        "rationale",
+        "completedToday",
+        "lastCompletedDate",
+        "streak",
+        "createdAt",
+        "updatedAt"
+      ]
     },
     "CommunityPledge": {
       "title": "CommunityPledge",
@@ -201,7 +236,19 @@
           "description": "Server timestamp of last update."
         }
       },
-      "required": ["id", "creatorId", "creatorName", "city", "neighborhood", "category", "title", "description", "supportersCount", "createdAt", "updatedAt"]
+      "required": [
+        "id",
+        "creatorId",
+        "creatorName",
+        "city",
+        "neighborhood",
+        "category",
+        "title",
+        "description",
+        "supportersCount",
+        "createdAt",
+        "updatedAt"
+      ]
     },
     "PledgeSupporter": {
       "title": "PledgeSupporter",

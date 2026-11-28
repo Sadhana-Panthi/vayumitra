@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Send, X } from 'lucide-react';
-import { buildAirQualityContext, extractApiErrorMessage } from '../utils/airContext';
-import type { AdvisorMessage, AirQualityPayload, HouseholdProfile } from '../types';
+import { ADVISOR_QUESTION_MAX_LENGTH } from '../constants';
+import { useAdvisorStream } from '../hooks/useAdvisorStream';
+import type { AirQualityPayload, HouseholdProfile } from '../types';
 
 interface AdvisorWidgetProps {
   airQuality: AirQualityPayload | null;
@@ -13,6 +14,8 @@ const QUICK_PROMPTS: Array<{ label: string; question: string }> = [
   { label: 'Cooking vents?', question: 'How should we ventilate while cooking today?' },
   { label: 'Need N95?', question: 'Do we need N95 masks outdoors right now?' },
 ];
+
+const PANEL_ID = 'vayumitra-advisor-panel';
 
 function VayuMitraEmblem({ className = 'w-6 h-6' }: { className?: string }) {
   return (
@@ -49,11 +52,11 @@ function renderFormattedText(text: string) {
 
 export function AdvisorWidget({ airQuality, profile }: AdvisorWidgetProps) {
   const [open, setOpen] = useState(false);
-  const [messages, setMessages] = useState<AdvisorMessage[]>([]);
   const [input, setInput] = useState('');
-  const [streaming, setStreaming] = useState(false);
+  const { messages, streaming, ask, cancel } = useAdvisorStream(airQuality, profile);
   const feedRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const toggleRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     if (feedRef.current) {
@@ -62,124 +65,39 @@ export function AdvisorWidget({ airQuality, profile }: AdvisorWidgetProps) {
   }, [messages, open]);
 
   useEffect(() => {
-    if (open) {
-      inputRef.current?.focus();
+    if (!open) return;
+    inputRef.current?.focus();
+    function handleEscape(e: KeyboardEvent) {
+      if (e.key === 'Escape') closePanel();
     }
+    document.addEventListener('keydown', handleEscape);
+    return () => document.removeEventListener('keydown', handleEscape);
   }, [open]);
 
-  async function askQuestion(questionText: string) {
-    const trimmed = questionText.trim();
-    if (!trimmed || streaming || !airQuality) return;
+  /** Closes the drawer and returns focus to the launcher so keyboard users are not lost. */
+  function closePanel() {
+    cancel();
+    setOpen(false);
+    toggleRef.current?.focus();
+  }
 
-    const userMsg: AdvisorMessage = {
-      id: `usr_${Date.now()}`,
-      role: 'user',
-      content: trimmed,
-      timestamp: new Date().toLocaleTimeString('en-IN', {
-        hour: '2-digit',
-        minute: '2-digit',
-      }),
-    };
-
-    const assistantId = `ast_${Date.now() + 1}`;
-    const placeholderMsg: AdvisorMessage = {
-      id: assistantId,
-      role: 'assistant',
-      content: '',
-      timestamp: new Date().toLocaleTimeString('en-IN', {
-        hour: '2-digit',
-        minute: '2-digit',
-      }),
-    };
-
-    setMessages((prev) => [...prev, userMsg, placeholderMsg]);
+  function askQuestion(question: string) {
     setInput('');
-    setStreaming(true);
-
-    try {
-      const res = await fetch('/api/advisor/stream', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          question: trimmed,
-          airQuality: buildAirQualityContext(airQuality),
-          profile,
-        }),
-      });
-
-      const contentType = res.headers.get('content-type') || '';
-      if (!res.ok || contentType.includes('application/json')) {
-        const errData = await res.json().catch(() => ({ error: 'Request failed.' }));
-        setMessages((prev) =>
-          prev.map((m) =>
-            m.id === assistantId
-              ? {
-                  ...m,
-                  content: extractApiErrorMessage(errData, 'Unable to answer right now.'),
-                  blocked: Boolean((errData as { blocked?: unknown })?.blocked),
-                }
-              : m
-          )
-        );
-        return;
-      }
-
-      const reader = res.body?.getReader();
-      if (!reader) {
-        throw new Error('Streaming response unavailable.');
-      }
-
-      const decoder = new TextDecoder();
-      let buffer = '';
-      let accumulated = '';
-
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        buffer += decoder.decode(value, { stream: true });
-
-        const lines = buffer.split('\n\n');
-        buffer = lines.pop() || '';
-
-        for (const block of lines) {
-          const dataLine = block
-            .split('\n')
-            .find((l) => l.startsWith('data: '));
-          if (!dataLine) continue;
-          const payload = JSON.parse(dataLine.slice(6)) as {
-            text?: string;
-            error?: string;
-            done?: boolean;
-          };
-          if (payload.error) {
-            accumulated += `\n[Error: ${payload.error}]`;
-          } else if (payload.text) {
-            accumulated += payload.text;
-          }
-          setMessages((prev) =>
-            prev.map((m) => (m.id === assistantId ? { ...m, content: accumulated } : m))
-          );
-        }
-      }
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Connection failed.';
-      setMessages((prev) =>
-        prev.map((m) => (m.id === assistantId ? { ...m, content: msg } : m))
-      );
-    } finally {
-      setStreaming(false);
-    }
+    void ask(question);
   }
 
   function handleSubmit(e: FormEvent) {
     e.preventDefault();
-    askQuestion(input);
+    if (input.trim()) askQuestion(input);
   }
 
   return (
     <>
       {open && (
         <section
+          id={PANEL_ID}
+          role="dialog"
+          aria-modal="false"
           aria-label="VayuMitra AI Advisor"
           className="fixed bottom-20 right-4 sm:right-5 z-40 w-[calc(100vw-2rem)] sm:w-[390px] max-h-[70vh] bg-white border border-slate-200 rounded-2xl shadow-xl flex flex-col overflow-hidden"
         >
@@ -203,9 +121,9 @@ export function AdvisorWidget({ airQuality, profile }: AdvisorWidgetProps) {
 
             <button
               type="button"
-              onClick={() => setOpen(false)}
+              onClick={closePanel}
               aria-label="Close AI Advisor"
-              className="p-1.5 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
+              className="p-1.5 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-700"
             >
               <X className="w-4 h-4" aria-hidden="true" />
             </button>
@@ -214,7 +132,10 @@ export function AdvisorWidget({ airQuality, profile }: AdvisorWidgetProps) {
           {/* Conversation Feed */}
           <div
             ref={feedRef}
+            role="log"
             aria-live="polite"
+            aria-busy={streaming}
+            aria-label="Advisor conversation"
             className="flex-1 min-h-[210px] overflow-y-auto p-4 space-y-3 bg-slate-50/60"
           >
             {messages.length === 0 ? (
@@ -229,7 +150,7 @@ export function AdvisorWidget({ airQuality, profile }: AdvisorWidgetProps) {
                       type="button"
                       disabled={streaming || !airQuality}
                       onClick={() => askQuestion(item.question)}
-                      className="px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white hover:bg-teal-50 hover:text-teal-900 border border-slate-200 rounded-lg transition-colors cursor-pointer disabled:opacity-50"
+                      className="px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white hover:bg-teal-50 hover:text-teal-900 border border-slate-200 rounded-lg transition-colors cursor-pointer disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-700"
                     >
                       {item.label}
                     </button>
@@ -249,17 +170,20 @@ export function AdvisorWidget({ airQuality, profile }: AdvisorWidgetProps) {
                       msg.role === 'user'
                         ? 'bg-teal-700 text-white'
                         : msg.blocked
-                        ? 'bg-red-50 text-red-900 border border-red-200'
-                        : 'bg-white text-slate-800 border border-slate-200'
+                          ? 'bg-red-50 text-red-900 border border-red-200'
+                          : 'bg-white text-slate-800 border border-slate-200'
                     }`}
                   >
+                    <span className="sr-only">
+                      {msg.role === 'user' ? 'You' : 'Advisor'} at {msg.timestamp}:{' '}
+                    </span>
                     {msg.content
                       ? msg.role === 'assistant' && !msg.blocked
                         ? renderFormattedText(msg.content)
                         : msg.content
                       : streaming
-                      ? 'Thinking...'
-                      : ''}
+                        ? 'Thinking...'
+                        : ''}
                   </div>
                 </div>
               ))
@@ -267,7 +191,10 @@ export function AdvisorWidget({ airQuality, profile }: AdvisorWidgetProps) {
           </div>
 
           {/* Input Bar */}
-          <form onSubmit={handleSubmit} className="p-3 border-t border-slate-100 bg-white flex items-center gap-2">
+          <form
+            onSubmit={handleSubmit}
+            className="p-3 border-t border-slate-100 bg-white flex items-center gap-2"
+          >
             <label htmlFor="advisor-input" className="sr-only">
               Ask AI Advisor
             </label>
@@ -275,7 +202,8 @@ export function AdvisorWidget({ airQuality, profile }: AdvisorWidgetProps) {
               ref={inputRef}
               id="advisor-input"
               type="text"
-              maxLength={600}
+              maxLength={ADVISOR_QUESTION_MAX_LENGTH}
+              autoComplete="off"
               value={input}
               onChange={(e) => setInput(e.target.value)}
               disabled={streaming || !airQuality}
@@ -286,7 +214,7 @@ export function AdvisorWidget({ airQuality, profile }: AdvisorWidgetProps) {
               type="submit"
               disabled={streaming || !airQuality || !input.trim()}
               aria-label="Send question"
-              className="w-9 h-9 inline-flex items-center justify-center text-white bg-teal-700 hover:bg-teal-800 disabled:opacity-50 rounded-lg transition-colors shrink-0 cursor-pointer"
+              className="w-9 h-9 inline-flex items-center justify-center text-white bg-teal-700 hover:bg-teal-800 disabled:opacity-50 rounded-lg transition-colors shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-700 focus-visible:ring-offset-2"
             >
               <Send className="w-4 h-4" aria-hidden="true" />
             </button>
@@ -296,10 +224,12 @@ export function AdvisorWidget({ airQuality, profile }: AdvisorWidgetProps) {
 
       {/* Small Floating Bottom-Right AI Advisor Logo */}
       <button
+        ref={toggleRef}
         type="button"
-        onClick={() => setOpen((v) => !v)}
+        onClick={() => (open ? closePanel() : setOpen(true))}
         aria-label={open ? 'Close AI Advisor' : 'Open AI Advisor'}
         aria-expanded={open}
+        aria-controls={open ? PANEL_ID : undefined}
         title="AI Advisor"
         className="fixed bottom-5 right-5 z-40 w-12 h-12 rounded-full bg-teal-700 hover:bg-teal-800 text-white shadow-lg ring-1 ring-teal-900/10 flex items-center justify-center transition-transform hover:scale-105 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-700 focus-visible:ring-offset-2"
       >

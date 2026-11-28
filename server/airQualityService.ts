@@ -1,8 +1,9 @@
-import { BoundedTtlCache } from '../src/utils/cache.ts';
+import { BoundedTtlCache } from './cache.ts';
 import { matchCityAlias } from '../src/utils/cities.ts';
 import { assessIndianNAQI, computeCleanestVentilationWindow } from '../src/utils/naqi.ts';
 import { sanitizeCityQuery } from '../src/utils/security.ts';
 import type { AirQualityPayload, CityPreset, HourlyAirPoint } from '../src/types.ts';
+import { HttpServiceError } from './httpError.ts';
 
 interface OpenMeteoGeoResult {
   id: number;
@@ -31,23 +32,21 @@ interface OpenMeteoAirResponse {
   };
 }
 
-export class HttpServiceError extends Error {
-  public readonly statusCode: number;
+const UPSTREAM_TIMEOUT_MS = 10_000;
+const MAX_GEOCODE_RESULTS = 6;
+const HOURS_PER_DAY = 24;
 
-  constructor(statusCode: number, message: string) {
-    super(message);
-    this.statusCode = statusCode;
-  }
-}
+const roundTo = (value: number, decimals: number): number => Number(value.toFixed(decimals));
 
 const geocodeCache = new BoundedTtlCache<CityPreset[]>(150, 15 * 60_000);
 const airQualityCache = new BoundedTtlCache<AirQualityPayload>(150, 5 * 60_000);
 
+/** GET with timeout and linear backoff; retries only on network errors, 5xx, and 429. */
 async function fetchWithRetry(url: string, retries = 2): Promise<Response> {
   let lastErr: unknown;
   for (let attempt = 0; attempt <= retries; attempt++) {
     try {
-      const res = await fetch(url, { signal: AbortSignal.timeout(10_000) });
+      const res = await fetch(url, { signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS) });
       if (res.ok || (res.status < 500 && res.status !== 429)) {
         return res;
       }
@@ -92,12 +91,12 @@ export async function searchCitiesByQuery(rawQuery: string): Promise<CityPreset[
     return aIsIndia - bIsIndia;
   });
 
-  const results: CityPreset[] = sorted.slice(0, 6).map((item) => ({
+  const results: CityPreset[] = sorted.slice(0, MAX_GEOCODE_RESULTS).map((item) => ({
     id: `geo_${item.id}`,
     name: item.name,
     state: item.admin1 || item.country || 'India',
-    lat: Number(item.latitude.toFixed(4)),
-    lon: Number(item.longitude.toFixed(4)),
+    lat: roundTo(item.latitude, 4),
+    lon: roundTo(item.longitude, 4),
     regionTag: item.country_code === 'IN' ? 'India' : item.country || 'Global',
   }));
 
@@ -153,7 +152,7 @@ export async function fetchAirQualityByCoordinates(params: {
   };
 
   const times = raw.hourly?.time || [];
-  const hourly: HourlyAirPoint[] = times.slice(0, 24).map((time, idx) => {
+  const hourly: HourlyAirPoint[] = times.slice(0, HOURS_PER_DAY).map((time, idx) => {
     const pm25 = Number(raw.hourly?.pm2_5?.[idx] ?? current.pm25);
     const pm10 = Number(raw.hourly?.pm10?.[idx] ?? current.pm10);
     const no2 = Number(raw.hourly?.nitrogen_dioxide?.[idx] ?? current.no2);
@@ -165,10 +164,10 @@ export async function fetchAirQualityByCoordinates(params: {
       time,
       hourLabel: `${String(hour24).padStart(2, '0')}:00`,
       hour24,
-      pm25: Math.round(pm25 * 10) / 10,
-      pm10: Math.round(pm10 * 10) / 10,
-      no2: Math.round(no2 * 10) / 10,
-      o3: Math.round(o3 * 10) / 10,
+      pm25: roundTo(pm25, 1),
+      pm10: roundTo(pm10, 1),
+      no2: roundTo(no2, 1),
+      o3: roundTo(o3, 1),
       naqi: pointAssessment.naqi,
     };
   });

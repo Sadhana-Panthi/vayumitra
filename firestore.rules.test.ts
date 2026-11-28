@@ -3,12 +3,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 
-const rulesPath = path.resolve(process.cwd(), 'firestore.rules');
-const draftPath = path.resolve(process.cwd(), 'DRAFT_firestore.rules');
-const activePath = fs.existsSync(rulesPath) ? rulesPath : draftPath;
+const rulesPath = path.resolve(import.meta.dirname, 'firestore.rules');
 
 test('Firestore rules enforce Eight Pillars security invariants', () => {
-  const rules = fs.readFileSync(activePath, 'utf8');
+  const rules = fs.readFileSync(rulesPath, 'utf8');
 
   // Pillar 1 & Phase 4: Default-deny catch-all and rules_version = 2
   assert.match(rules, /rules_version\s*=\s*'2'/);

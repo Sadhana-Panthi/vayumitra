@@ -3,8 +3,12 @@ import assert from 'node:assert/strict';
 import {
   buildCleanAirPlanPrompt,
   extractReadableError,
+  isTransientError,
   normalizePlanRecommendations,
+  parsePlanResponse,
+  toAiServiceError,
 } from './geminiService.ts';
+import { HttpServiceError } from './httpError.ts';
 import type { AirQualityContext, HouseholdProfile } from '../src/types.ts';
 
 const SAMPLE_CONTEXT: AirQualityContext = {
@@ -91,4 +95,37 @@ test('normalizePlanRecommendations clamps metrics and validates categories', () 
   assert.equal(normalized[1].category, 'Low-Emission Routine');
   assert.equal(normalized[1].pm25ReductionPercent, 1);
   assert.equal(normalized[1].weeklyCo2eAvoidedKg, 0.2);
+});
+
+test('parsePlanResponse tolerates missing fields and rejects unreadable JSON', () => {
+  const plan = parsePlanResponse('{"summary": 42, "recommendations": "nope"}');
+  assert.deepEqual(plan, { summary: '', recommendations: [] });
+  assert.throws(
+    () => parsePlanResponse('not json'),
+    (err: unknown) => {
+      return err instanceof HttpServiceError && err.statusCode === 502;
+    }
+  );
+});
+
+test('toAiServiceError maps upstream failures to safe client messages', () => {
+  const originalError = console.error;
+  console.error = () => {};
+  try {
+    const busy = toAiServiceError(new Error('{"error":{"code":503,"status":"UNAVAILABLE"}}'));
+    assert.equal(busy.statusCode, 503);
+    const other = toAiServiceError(new Error('API key AIza-secret invalid'));
+    assert.equal(other.statusCode, 502);
+    assert.equal(other.message.includes('AIza'), false, 'never echoes upstream details');
+    const passthrough = new HttpServiceError(400, 'Bad input');
+    assert.equal(toAiServiceError(passthrough), passthrough);
+  } finally {
+    console.error = originalError;
+  }
+});
+
+test('isTransientError recognizes rate-limit and availability failures only', () => {
+  assert.equal(isTransientError(new Error('429 Too Many Requests')), true);
+  assert.equal(isTransientError(new Error('503 UNAVAILABLE')), true);
+  assert.equal(isTransientError(new Error('400 INVALID_ARGUMENT')), false);
 });

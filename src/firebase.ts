@@ -6,7 +6,8 @@ import {
   signOut,
   type UserCredential,
 } from 'firebase/auth';
-import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
+import { getFirestore } from 'firebase/firestore';
+// Firebase web config is public by design; access is enforced by firestore.rules.
 import firebaseConfig from '../firebase-applet-config.json';
 
 const app = initializeApp(firebaseConfig);
@@ -18,31 +19,17 @@ googleProvider.setCustomParameters({ prompt: 'select_account' });
 
 let pendingSignIn: Promise<UserCredential> | null = null;
 
-export async function signInWithGoogle(): Promise<UserCredential> {
-  if (pendingSignIn) {
-    return pendingSignIn;
-  }
-  pendingSignIn = signInWithPopup(auth, googleProvider).finally(() => {
+/** Opens the Google popup once; concurrent clicks share the same in-flight promise. */
+export function signInWithGoogle(): Promise<UserCredential> {
+  pendingSignIn ??= signInWithPopup(auth, googleProvider).finally(() => {
     pendingSignIn = null;
   });
   return pendingSignIn;
 }
 
-export async function signOutUser() {
+export function signOutUser(): Promise<void> {
   return signOut(auth);
 }
-
-export async function testConnection() {
-  try {
-    await getDocFromServer(doc(db, 'test', 'connection'));
-  } catch (error) {
-    if (error instanceof Error && error.message.includes('the client is offline')) {
-      console.error('Please check your Firebase configuration.');
-    }
-  }
-}
-
-testConnection();
 
 export enum OperationType {
   CREATE = 'create',
@@ -53,45 +40,42 @@ export enum OperationType {
   WRITE = 'write',
 }
 
-export interface FirestoreErrorInfo {
-  error: string;
-  operationType: OperationType;
-  path: string | null;
-  authInfo: {
-    userId?: string | null;
-    email?: string | null;
-    emailVerified?: boolean | null;
-    isAnonymous?: boolean | null;
-    tenantId?: string | null;
-    providerInfo?: {
-      providerId?: string | null;
-      email?: string | null;
-    }[];
-  };
+const FRIENDLY_SYNC_MESSAGES: Record<OperationType, string> = {
+  [OperationType.CREATE]: 'Could not save to your account. Please try again.',
+  [OperationType.UPDATE]: 'Could not update your account. Please try again.',
+  [OperationType.DELETE]: 'Could not remove that item. Please try again.',
+  [OperationType.LIST]: 'Could not load your synced data. Please refresh.',
+  [OperationType.GET]: 'Could not load your synced data. Please refresh.',
+  [OperationType.WRITE]: 'Could not save your change. Please try again.',
+};
+
+/** A Firestore failure with a user-facing message; technical detail stays on the instance. */
+export class FirestoreSyncError extends Error {
+  readonly operationType: OperationType;
+  readonly path: string | null;
+
+  constructor(operationType: OperationType, path: string | null, cause: unknown) {
+    super(FRIENDLY_SYNC_MESSAGES[operationType], { cause });
+    this.name = 'FirestoreSyncError';
+    this.operationType = operationType;
+    this.path = path;
+  }
 }
 
+/**
+ * Logs a Firestore failure for developers and rethrows it as a `FirestoreSyncError`
+ * whose message is safe to show in the UI. Personal data (email, provider info)
+ * is never logged.
+ */
 export function handleFirestoreError(
   error: unknown,
   operationType: OperationType,
   path: string | null
 ): never {
-  const errInfo: FirestoreErrorInfo = {
-    error: error instanceof Error ? error.message : String(error),
-    authInfo: {
-      userId: auth.currentUser?.uid,
-      email: auth.currentUser?.email,
-      emailVerified: auth.currentUser?.emailVerified,
-      isAnonymous: auth.currentUser?.isAnonymous,
-      tenantId: auth.currentUser?.tenantId,
-      providerInfo:
-        auth.currentUser?.providerData?.map((provider) => ({
-          providerId: provider.providerId,
-          email: provider.email,
-        })) || [],
-    },
+  console.error('Firestore error:', {
     operationType,
     path,
-  };
-  console.error('Firestore Error: ', JSON.stringify(errInfo));
-  throw new Error(JSON.stringify(errInfo));
+    error: error instanceof Error ? error.message : String(error),
+  });
+  throw new FirestoreSyncError(operationType, path, error);
 }

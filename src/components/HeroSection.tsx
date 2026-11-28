@@ -72,7 +72,7 @@ export function HeroSection({ airQuality, selectedCity, onNavigate }: HeroSectio
                 <button
                   type="button"
                   onClick={() => onNavigate('plan')}
-                  className="px-3 py-2 text-sm font-medium text-slate-700 hover:text-slate-900 underline underline-offset-4 decoration-slate-300 hover:decoration-slate-600 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  className="px-3 py-2 text-sm font-medium text-slate-700 hover:text-slate-900 underline underline-offset-4 decoration-slate-300 hover:decoration-slate-600 transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-700 rounded"
                 >
                   Create Clean-Air Plan
                 </button>

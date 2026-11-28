@@ -1,3 +1,4 @@
+/** LRU cache with a per-entry TTL and a hard entry cap (bounded memory). */
 export class BoundedTtlCache<T> {
   private readonly store = new Map<string, { value: T; expiresAt: number }>();
   private readonly maxEntries: number;
@@ -38,6 +39,9 @@ export class BoundedTtlCache<T> {
   }
 }
 
+const MAX_TRACKED_CLIENTS = 500;
+
+/** Per-key sliding-window limiter: at most `maxRequests` per rolling `windowMs`. */
 export class SlidingWindowRateLimiter {
   private readonly hits = new Map<string, number[]>();
   private readonly maxRequests: number;
@@ -56,10 +60,13 @@ export class SlidingWindowRateLimiter {
       return false;
     }
     recent.push(now);
+    // Re-insert so Map order tracks recency: eviction below drops the idlest client,
+    // never an active one (which would reset its budget).
+    this.hits.delete(clientKey);
     this.hits.set(clientKey, recent);
 
-    // Prevent unbounded growth of tracked IPs
-    if (this.hits.size > 500) {
+    // Prevent unbounded growth of tracked clients.
+    if (this.hits.size > MAX_TRACKED_CLIENTS) {
       const oldest = this.hits.keys().next().value;
       if (oldest !== undefined) {
         this.hits.delete(oldest);

@@ -52,14 +52,19 @@ export function AwarenessQuote() {
             <button
               type="button"
               onClick={() => setIndex((i) => (i + 1) % AWARENESS_QUOTES.length)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              aria-controls="awareness-quote"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-700"
             >
               <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Next Quote</span>
             </button>
           </div>
 
-          <blockquote className="font-display text-xl sm:text-2xl font-semibold text-slate-900 leading-snug tracking-tight">
+          <blockquote
+            id="awareness-quote"
+            aria-live="polite"
+            className="font-display text-xl sm:text-2xl font-semibold text-slate-900 leading-snug tracking-tight"
+          >
             &ldquo;{current.quote}&rdquo;
           </blockquote>
 

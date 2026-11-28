@@ -9,7 +9,12 @@ export const APP_PAGES: ReadonlyArray<{ id: AppPage; label: string }> = [
 
 export function parsePageFromHash(hash: string): AppPage {
   const cleaned = hash.replace(/^#\/?/, '').trim().toLowerCase();
-  if (cleaned === 'monitor' || cleaned === 'plan' || cleaned === 'collective' || cleaned === 'overview') {
+  if (
+    cleaned === 'monitor' ||
+    cleaned === 'plan' ||
+    cleaned === 'collective' ||
+    cleaned === 'overview'
+  ) {
     return cleaned;
   }
   return 'overview';

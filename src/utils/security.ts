@@ -1,3 +1,4 @@
+import { ADVISOR_QUESTION_MAX_LENGTH } from '../constants.ts';
 import type { AirQualityPayload, HouseholdProfile } from '../types';
 
 const INJECTION_PATTERNS: RegExp[] = [
@@ -10,7 +11,7 @@ const INJECTION_PATTERNS: RegExp[] = [
   /act\s+as\s+(root|admin|system)/i,
 ];
 
-export function sanitizeUserText(raw: string, maxLength = 600): string {
+export function sanitizeUserText(raw: string, maxLength = ADVISOR_QUESTION_MAX_LENGTH): string {
   if (typeof raw !== 'string') return '';
   // Strip ASCII control chars except newline/tab, normalize whitespace
   const stripped = raw
@@ -52,7 +53,7 @@ export function buildSafeAdvisorPrompt(params: {
   airQuality: Pick<AirQualityPayload, 'city' | 'current' | 'assessment' | 'ventilationWindow'>;
   profile: HouseholdProfile;
 }): { systemInstruction: string; userPrompt: string } {
-  const cleanQuestion = sanitizeUserText(params.question, 600);
+  const cleanQuestion = sanitizeUserText(params.question, ADVISOR_QUESTION_MAX_LENGTH);
   const { city, current, assessment, ventilationWindow } = params.airQuality;
   const { profile } = params;
 
