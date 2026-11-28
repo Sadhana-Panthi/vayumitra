@@ -1,0 +1,8 @@
+{
+  "name": "VayuMitra",
+  "description": "Navigate severe winter smog and urban air pollution with live Indian CPCB NAQI telemetry, optimal ventilation windows, Gemini-tailored clean-air plans, and family & neighborhood collectives.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

@@ -1,0 +1,258 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private household air quality preferences and profile for an authenticated VayuMitra user.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the profile owner.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Display name of the user.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Verified email address of the user.",
+          "minLength": 3,
+          "maxLength": 120
+        },
+        "city": {
+          "type": "string",
+          "description": "Primary Indian city monitored by the household.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "householdSize": {
+          "type": "integer",
+          "description": "Total number of people in the household (1 to 20)."
+        },
+        "sensitiveMembers": {
+          "type": "array",
+          "description": "Sensitive household groups such as Infants, Elderly, Asthma, Pregnant."
+        },
+        "commuteMode": {
+          "type": "string",
+          "description": "Primary daily commute mode.",
+          "enum": ["Metro / Public Transit", "Two-Wheeler", "Private Car", "Walk / Cycle", "Work From Home"]
+        },
+        "homeAirSetup": {
+          "type": "string",
+          "description": "Home filtration and ventilation setup.",
+          "enum": ["Natural Cross-Ventilation", "HEPA Air Purifier", "Exhaust + Window Mesh", "AC Recirculation Only"]
+        },
+        "cookingFuel": {
+          "type": "string",
+          "description": "Primary household cooking fuel.",
+          "enum": ["PNG Piped Gas", "LPG Cylinder", "Electric / Induction", "Solid Biomass"]
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last update."
+        }
+      },
+      "required": ["uid", "displayName", "email", "city", "householdSize", "sensitiveMembers", "commuteMode", "homeAirSetup", "cookingFuel", "updatedAt"]
+    },
+    "FamilyRoutine": {
+      "title": "FamilyRoutine",
+      "description": "An adopted clean-air routine tracked by a family with completion toggles and streak counts.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Routine document identifier.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the owning user.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "description": "Actionable title of the clean-air routine.",
+          "minLength": 3,
+          "maxLength": 120
+        },
+        "category": {
+          "type": "string",
+          "description": "Plan recommendation category.",
+          "enum": ["Low-Emission Routine", "Indoor Air Quality Hack", "Sustainable Swap"]
+        },
+        "pm25ReductionPercent": {
+          "type": "number",
+          "description": "Estimated indoor or personal PM2.5 exposure reduction percentage."
+        },
+        "weeklyCo2eAvoidedKg": {
+          "type": "number",
+          "description": "Estimated weekly CO2e avoided in kilograms."
+        },
+        "rationale": {
+          "type": "string",
+          "description": "Concise explanation of why the routine helps.",
+          "minLength": 5,
+          "maxLength": 500
+        },
+        "completedToday": {
+          "type": "boolean",
+          "description": "Whether the routine has been marked complete for the current day."
+        },
+        "lastCompletedDate": {
+          "type": "string",
+          "description": "ISO date string (YYYY-MM-DD) or empty string when last completed.",
+          "maxLength": 10
+        },
+        "streak": {
+          "type": "integer",
+          "description": "Consecutive days completed."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last update."
+        }
+      },
+      "required": ["id", "ownerId", "title", "category", "pm25ReductionPercent", "weeklyCo2eAvoidedKg", "rationale", "completedToday", "lastCompletedDate", "streak", "createdAt", "updatedAt"]
+    },
+    "CommunityPledge": {
+      "title": "CommunityPledge",
+      "description": "A neighborhood clean-air collective pledge such as carpool pods, zero leaf burning, or RWA dust control.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Pledge document identifier.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "creatorId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the pledge creator.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "creatorName": {
+          "type": "string",
+          "description": "Public display name of the pledge organizer (no email or private PII).",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "city": {
+          "type": "string",
+          "description": "Indian city for this neighborhood pledge.",
+          "minLength": 2,
+          "maxLength": 60
+        },
+        "neighborhood": {
+          "type": "string",
+          "description": "Locality, sector, or RWA name.",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "category": {
+          "type": "string",
+          "description": "Collective action category.",
+          "enum": ["Carpool Pod", "Zero Leaf Burning", "RWA Dust Control", "Clean Commute"]
+        },
+        "title": {
+          "type": "string",
+          "description": "Headline of the collective pledge.",
+          "minLength": 4,
+          "maxLength": 100
+        },
+        "description": {
+          "type": "string",
+          "description": "Details on how neighbors participate.",
+          "minLength": 10,
+          "maxLength": 400
+        },
+        "supportersCount": {
+          "type": "integer",
+          "description": "Number of verified residents participating."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last update."
+        }
+      },
+      "required": ["id", "creatorId", "creatorName", "city", "neighborhood", "category", "title", "description", "supportersCount", "createdAt", "updatedAt"]
+    },
+    "PledgeSupporter": {
+      "title": "PledgeSupporter",
+      "description": "Membership record linking a user to a joined CommunityPledge for atomic supporter counts.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the supporter.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "pledgeId": {
+          "type": "string",
+          "description": "Parent CommunityPledge document ID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "First name or public display name of the supporter.",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "joinedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the supporter joined."
+        }
+      },
+      "required": ["uid", "pledgeId", "displayName", "joinedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user household profile isolated strictly to the authenticated owner."
+    },
+    "/users/{userId}/routines/{routineId}": {
+      "schema": { "$ref": "#/entities/FamilyRoutine" },
+      "description": "Adopted family clean-air routines and daily streak logs owned by the user."
+    },
+    "/pledges/{pledgeId}": {
+      "schema": { "$ref": "#/entities/CommunityPledge" },
+      "description": "Community neighborhood clean-air pledges visible to signed-in users."
+    },
+    "/pledges/{pledgeId}/supporters/{supporterId}": {
+      "schema": { "$ref": "#/entities/PledgeSupporter" },
+      "description": "Atomic supporter membership records for each community pledge."
+    }
+  }
+}

@@ -1,0 +1,218 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net: default-deny all reads and writes
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Reusable Security Primitives ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    // --- Validation Blueprints ---
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll([
+          'uid', 'displayName', 'email', 'city', 'householdSize',
+          'sensitiveMembers', 'commuteMode', 'homeAirSetup', 'cookingFuel', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'displayName', 'email', 'city', 'householdSize',
+          'sensitiveMembers', 'commuteMode', 'homeAirSetup', 'cookingFuel', 'updatedAt'
+        ])
+        && data.uid is string && data.uid == userId && isValidId(data.uid)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 120
+        && data.city is string && data.city.size() >= 1 && data.city.size() <= 80
+        && data.householdSize is int && data.householdSize >= 1 && data.householdSize <= 20
+        && data.sensitiveMembers is list && data.sensitiveMembers.size() <= 6
+        && data.sensitiveMembers.hasOnly(['Infants & Toddlers', 'Elderly (60+)', 'Asthma / Respiratory', 'Pregnant Member', 'None'])
+        && data.commuteMode in ['Metro / Public Transit', 'Two-Wheeler', 'Private Car', 'Walk / Cycle', 'Work From Home']
+        && data.homeAirSetup in ['Natural Cross-Ventilation', 'HEPA Air Purifier', 'Exhaust + Window Mesh', 'AC Recirculation Only']
+        && data.cookingFuel in ['PNG Piped Gas', 'LPG Cylinder', 'Electric / Induction', 'Solid Biomass']
+        && data.updatedAt is timestamp && data.updatedAt == request.time;
+    }
+
+    function isValidFamilyRoutine(data, userId, routineId) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'title', 'category', 'pm25ReductionPercent',
+          'weeklyCo2eAvoidedKg', 'rationale', 'completedToday', 'lastCompletedDate',
+          'streak', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerId', 'title', 'category', 'pm25ReductionPercent',
+          'weeklyCo2eAvoidedKg', 'rationale', 'completedToday', 'lastCompletedDate',
+          'streak', 'createdAt', 'updatedAt'
+        ])
+        && data.id is string && data.id == routineId && isValidId(data.id)
+        && data.ownerId is string && data.ownerId == userId && isValidId(data.ownerId)
+        && data.title is string && data.title.size() >= 3 && data.title.size() <= 120
+        && data.category in ['Low-Emission Routine', 'Indoor Air Quality Hack', 'Sustainable Swap']
+        && (data.pm25ReductionPercent is int || data.pm25ReductionPercent is float)
+        && data.pm25ReductionPercent >= 0 && data.pm25ReductionPercent <= 100
+        && (data.weeklyCo2eAvoidedKg is int || data.weeklyCo2eAvoidedKg is float)
+        && data.weeklyCo2eAvoidedKg >= 0 && data.weeklyCo2eAvoidedKg <= 500
+        && data.rationale is string && data.rationale.size() >= 5 && data.rationale.size() <= 500
+        && data.completedToday is bool
+        && data.lastCompletedDate is string && data.lastCompletedDate.size() <= 10
+        && data.streak is int && data.streak >= 0 && data.streak <= 3650
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp && data.updatedAt == request.time;
+    }
+
+    function isValidCommunityPledge(data, pledgeId) {
+      return data.keys().hasAll([
+          'id', 'creatorId', 'creatorName', 'city', 'neighborhood',
+          'category', 'title', 'description', 'supportersCount', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'creatorId', 'creatorName', 'city', 'neighborhood',
+          'category', 'title', 'description', 'supportersCount', 'createdAt', 'updatedAt'
+        ])
+        && data.id is string && data.id == pledgeId && isValidId(data.id)
+        && data.creatorId is string && isValidId(data.creatorId)
+        && data.creatorName is string && data.creatorName.size() >= 1 && data.creatorName.size() <= 60
+        && data.city is string && data.city.size() >= 2 && data.city.size() <= 60
+        && data.neighborhood is string && data.neighborhood.size() >= 2 && data.neighborhood.size() <= 80
+        && data.category in ['Carpool Pod', 'Zero Leaf Burning', 'RWA Dust Control', 'Clean Commute']
+        && data.title is string && data.title.size() >= 4 && data.title.size() <= 100
+        && data.description is string && data.description.size() >= 10 && data.description.size() <= 400
+        && data.supportersCount is int && data.supportersCount >= 1 && data.supportersCount <= 100000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp && data.updatedAt == request.time;
+    }
+
+    function isValidPledgeSupporter(data, pledgeId, supporterId) {
+      return data.keys().hasAll(['uid', 'pledgeId', 'displayName', 'joinedAt'])
+        && data.keys().hasOnly(['uid', 'pledgeId', 'displayName', 'joinedAt'])
+        && data.uid is string && data.uid == supporterId && isValidId(data.uid)
+        && data.pledgeId is string && data.pledgeId == pledgeId && isValidId(data.pledgeId)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60
+        && data.joinedAt is timestamp && data.joinedAt == request.time;
+    }
+
+    // --- Collection Rules ---
+    match /users/{userId} {
+      allow get: if isVerifiedUser() && isOwner(userId) && isValidId(userId);
+      allow list: if false;
+      allow create: if isVerifiedUser() && isOwner(userId) && isValidId(userId)
+        && isValidUserProfile(incoming(), userId);
+      allow update: if isVerifiedUser() && isOwner(userId) && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName', 'city', 'householdSize', 'sensitiveMembers',
+          'commuteMode', 'homeAirSetup', 'cookingFuel', 'updatedAt'
+        ]);
+      allow delete: if false;
+
+      match /routines/{routineId} {
+        allow get: if isVerifiedUser() && isOwner(userId) && isValidId(userId) && isValidId(routineId);
+        allow list: if isVerifiedUser() && isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isVerifiedUser() && isOwner(userId) && isValidId(userId) && isValidId(routineId)
+          && isValidFamilyRoutine(incoming(), userId, routineId)
+          && incoming().createdAt == request.time;
+        allow update: if isVerifiedUser() && isOwner(userId) && isValidId(userId) && isValidId(routineId)
+          && isValidFamilyRoutine(incoming(), userId, routineId)
+          && incoming().id == existing().id
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'completedToday', 'lastCompletedDate', 'streak', 'updatedAt'
+          ]);
+        allow delete: if isVerifiedUser() && isOwner(userId) && isValidId(userId) && isValidId(routineId);
+      }
+    }
+
+    match /pledges/{pledgeId} {
+      allow get: if isSignedIn() && isValidId(pledgeId) && resource.data.supportersCount >= 1;
+      allow list: if isSignedIn() && resource.data.supportersCount >= 1;
+      allow create: if isVerifiedUser() && isValidId(pledgeId)
+        && isValidCommunityPledge(incoming(), pledgeId)
+        && incoming().creatorId == request.auth.uid
+        && incoming().supportersCount == 1
+        && incoming().createdAt == request.time
+        && existsAfter(/databases/$(database)/documents/pledges/$(pledgeId)/supporters/$(request.auth.uid));
+      allow update: if isVerifiedUser() && isValidId(pledgeId)
+        && isValidCommunityPledge(incoming(), pledgeId)
+        && incoming().id == existing().id
+        && incoming().creatorId == existing().creatorId
+        && incoming().createdAt == existing().createdAt
+        && (
+          // Action 1: Creator updates pledge copy
+          (
+            existing().creatorId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'neighborhood', 'updatedAt'])
+          )
+          ||
+          // Action 2: Verified user atomically joins pledge
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['supportersCount', 'updatedAt'])
+            && incoming().supportersCount == existing().supportersCount + 1
+            && !exists(/databases/$(database)/documents/pledges/$(pledgeId)/supporters/$(request.auth.uid))
+            && existsAfter(/databases/$(database)/documents/pledges/$(pledgeId)/supporters/$(request.auth.uid))
+          )
+          ||
+          // Action 3: Verified user atomically leaves pledge (cannot drop below 1 supporter)
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['supportersCount', 'updatedAt'])
+            && existing().supportersCount > 1
+            && incoming().supportersCount == existing().supportersCount - 1
+            && exists(/databases/$(database)/documents/pledges/$(pledgeId)/supporters/$(request.auth.uid))
+            && !existsAfter(/databases/$(database)/documents/pledges/$(pledgeId)/supporters/$(request.auth.uid))
+          )
+        );
+      allow delete: if isVerifiedUser() && isValidId(pledgeId)
+        && existing().creatorId == request.auth.uid
+        && existing().supportersCount <= 1;
+
+      match /supporters/{supporterId} {
+        allow get: if isSignedIn() && isValidId(pledgeId) && isValidId(supporterId) && isOwner(supporterId);
+        allow list: if isSignedIn() && resource.data.uid == request.auth.uid;
+        allow create: if isVerifiedUser() && isValidId(pledgeId) && isValidId(supporterId)
+          && isOwner(supporterId)
+          && isValidPledgeSupporter(incoming(), pledgeId, supporterId)
+          && (
+            // Initial pledge creation by creator
+            (!exists(/databases/$(database)/documents/pledges/$(pledgeId))
+              && existsAfter(/databases/$(database)/documents/pledges/$(pledgeId))
+              && getAfter(/databases/$(database)/documents/pledges/$(pledgeId)).data.creatorId == request.auth.uid
+              && getAfter(/databases/$(database)/documents/pledges/$(pledgeId)).data.supportersCount == 1)
+            ||
+            // Existing pledge join by resident
+            (exists(/databases/$(database)/documents/pledges/$(pledgeId))
+              && getAfter(/databases/$(database)/documents/pledges/$(pledgeId)).data.supportersCount
+                == get(/databases/$(database)/documents/pledges/$(pledgeId)).data.supportersCount + 1)
+          );
+        allow update: if false;
+        allow delete: if isVerifiedUser() && isValidId(pledgeId) && isValidId(supporterId)
+          && isOwner(supporterId)
+          && exists(/databases/$(database)/documents/pledges/$(pledgeId))
+          && getAfter(/databases/$(database)/documents/pledges/$(pledgeId)).data.supportersCount
+            == get(/databases/$(database)/documents/pledges/$(pledgeId)).data.supportersCount - 1;
+      }
+    }
+  }
+}
