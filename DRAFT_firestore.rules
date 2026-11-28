@@ -147,7 +147,7 @@ service cloud.firestore {
     }
 
     match /pledges/{pledgeId} {
-      allow get: if isSignedIn() && isValidId(pledgeId) && resource.data.supportersCount >= 1;
+      allow get: if isSignedIn() && isValidId(pledgeId) && (resource == null || resource.data.supportersCount >= 1);
       allow list: if isSignedIn() && resource.data.supportersCount >= 1;
       allow create: if isVerifiedUser() && isValidId(pledgeId)
         && isValidCommunityPledge(incoming(), pledgeId)

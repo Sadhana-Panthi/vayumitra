@@ -3,6 +3,7 @@ import { onAuthStateChanged, type User } from 'firebase/auth';
 import { auth, signInWithGoogle, signOutUser } from './firebase';
 import { formatFirebaseAuthError } from './utils/authError';
 import { INDIAN_CITY_PRESETS } from './utils/cities';
+import { mergeCommunityPledges } from './utils/pledgeHelpers';
 import {
   formatHashForPage,
   parsePageFromHash,
@@ -129,11 +130,7 @@ export default function App() {
       setRoutines(items);
     });
     const unsubPledges = subscribeCommunityPledges(user.uid, (livePledges) => {
-      if (livePledges.length > 0) {
-        setPledges(livePledges);
-      } else {
-        setPledges(DEFAULT_COMMUNITY_PLEDGES);
-      }
+      setPledges(mergeCommunityPledges(livePledges, DEFAULT_COMMUNITY_PLEDGES));
     });
     return () => {
       unsubRoutines();

@@ -83,7 +83,7 @@ export const DEFAULT_COMMUNITY_PLEDGES: CommunityPledgeItem[] = [
     title: 'Zero Dry-Leaf Burning & Composting Pit Drive',
     description:
       'RWA horticulture staff and morning walkers monitor park corners and convert fallen winter leaves into garden compost instead of burning.',
-    supportersCount: 42,
+    supportersCount: 0,
     joinedByCurrentUser: false,
   },
   {
@@ -96,7 +96,7 @@ export const DEFAULT_COMMUNITY_PLEDGES: CommunityPledgeItem[] = [
     title: 'Outer Ring Road Morning Tech Carpool Pod',
     description:
       '4-seat shared EV and CNG sedan pods departing 08:30 AM from Indiranagar Metro toward Bellandur & Ecospace.',
-    supportersCount: 31,
+    supportersCount: 0,
     joinedByCurrentUser: false,
   },
   {
@@ -109,7 +109,7 @@ export const DEFAULT_COMMUNITY_PLEDGES: CommunityPledgeItem[] = [
     title: 'Treated-Water Sprinkling & Covered Construction Mesh',
     description:
       'Coordinating STP-treated water misting on internal lanes twice daily and enforcing green tarpaulin covers on active home renovations.',
-    supportersCount: 27,
+    supportersCount: 0,
     joinedByCurrentUser: false,
   },
   {
@@ -122,7 +122,7 @@ export const DEFAULT_COMMUNITY_PLEDGES: CommunityPledgeItem[] = [
     title: 'No-Idling School Gate Drop-Off Zone',
     description:
       'Parents pledge to switch off car engines while waiting outside school gates and pool rides within 2 km.',
-    supportersCount: 19,
+    supportersCount: 0,
     joinedByCurrentUser: false,
   },
 ];
@@ -407,29 +407,64 @@ export async function toggleJoinCommunityPledge(pledge: CommunityPledgeItem): Pr
   const path = `pledges/${pledge.id}`;
   const pledgeRef = doc(db, 'pledges', pledge.id);
   const supporterRef = doc(db, 'pledges', pledge.id, 'supporters', user.uid);
-  const batch = writeBatch(db);
-
-  if (pledge.joinedByCurrentUser) {
-    if (pledge.supportersCount <= 1) return;
-    batch.delete(supporterRef);
-    batch.update(pledgeRef, {
-      supportersCount: increment(-1),
-      updatedAt: serverTimestamp(),
-    });
-  } else {
-    batch.set(supporterRef, {
-      uid: user.uid,
-      pledgeId: pledge.id,
-      displayName: (user.displayName || 'Resident').trim().slice(0, 60) || 'Resident',
-      joinedAt: serverTimestamp(),
-    });
-    batch.update(pledgeRef, {
-      supportersCount: increment(1),
-      updatedAt: serverTimestamp(),
-    });
-  }
+  const displayName = (user.displayName || 'Resident').trim().slice(0, 60) || 'Resident';
 
   try {
+    const [pledgeSnap, supporterSnap] = await Promise.all([
+      getDoc(pledgeRef),
+      getDoc(supporterRef).catch(() => null),
+    ]);
+
+    const batch = writeBatch(db);
+
+    if (!pledgeSnap.exists()) {
+      // Materialize starter pledge atomically in Firestore with the first verified resident
+      batch.set(pledgeRef, {
+        id: pledge.id,
+        creatorId: user.uid,
+        creatorName: displayName,
+        city: pledge.city.trim().slice(0, 60),
+        neighborhood: pledge.neighborhood.trim().slice(0, 80),
+        category: pledge.category,
+        title: pledge.title.trim().slice(0, 100),
+        description: pledge.description.trim().slice(0, 400),
+        supportersCount: 1,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      batch.set(supporterRef, {
+        uid: user.uid,
+        pledgeId: pledge.id,
+        displayName,
+        joinedAt: serverTimestamp(),
+      });
+      await batch.commit();
+      return;
+    }
+
+    const currentSupporters = Number(pledgeSnap.data()?.supportersCount || 1);
+    const alreadyJoined = supporterSnap ? supporterSnap.exists() : pledge.joinedByCurrentUser;
+
+    if (alreadyJoined) {
+      if (currentSupporters <= 1) return;
+      batch.delete(supporterRef);
+      batch.update(pledgeRef, {
+        supportersCount: increment(-1),
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      batch.set(supporterRef, {
+        uid: user.uid,
+        pledgeId: pledge.id,
+        displayName,
+        joinedAt: serverTimestamp(),
+      });
+      batch.update(pledgeRef, {
+        supportersCount: increment(1),
+        updatedAt: serverTimestamp(),
+      });
+    }
+
     await batch.commit();
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
