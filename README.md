@@ -1,6 +1,6 @@
 # VayuMitra
 
-**VayuMitra** (*Air Friend*) is a responsive, AI-assisted clean-air companion built for Indian families and neighborhood communities navigating severe winter smog and urban air pollution.
+**VayuMitra** is a responsive, AI-assisted clean-air companion built for Indian families and neighborhood communities navigating severe winter smog and urban air pollution.
 
 It pairs live atmospheric telemetry and official **CPCB Indian National Air Quality Index (NAQI)** calculations with Gemini-powered household planning, daily family habit tracking, neighborhood pledges, and a context-grounded streaming AI advisor.
 
